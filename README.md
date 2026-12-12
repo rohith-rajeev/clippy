@@ -290,3 +290,7 @@ repository is private, set the repository variable `RELEASES_REPO` to a public
 repository (for example `rohith-rajeev/clippy-releases`) and the secret
 `RELEASES_TOKEN` to a token that can write to it. Builds then check that
 repository for updates, and each release's downloads are mirrored there.
+
+## License
+
+[MIT](LICENSE) © rohith-rajeev

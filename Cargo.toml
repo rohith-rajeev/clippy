@@ -5,6 +5,7 @@ edition = "2024"
 description = "Clippy – a tiny, fast clipboard history for Linux and macOS"
 repository = "https://github.com/rohith-rajeev/clippy"
 readme = "README.md"
+license = "MIT"
 authors = ["rohith-rajeev"]
 
 [dependencies]
