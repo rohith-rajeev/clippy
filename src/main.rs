@@ -186,7 +186,8 @@ pub fn self_exe() -> std::path::PathBuf {
     std::env::var_os("APPIMAGE")
         .filter(|p| !p.is_empty())
         .map(std::path::PathBuf::from)
-        .or_else(|| std::env::current_exe().ok())
+        // resolved: `clippy` may be a link into Clippy.app (macOS install script)
+        .or_else(|| std::env::current_exe().ok().map(|p| p.canonicalize().unwrap_or(p)))
         .unwrap_or_else(|| "clippy".into())
 }
 

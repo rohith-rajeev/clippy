@@ -907,46 +907,59 @@ impl Picker {
                 shortcut_editor(ui, picker, hotkey::Shortcut::Picker);
             });
             ui.add_space(8.0);
-            card.show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                section(
-                    ui,
-                    "Clip wheel",
-                    "Hold the modifier and tap the key: a wheel of your latest clips (up to 20) appears at the cursor. Scroll, then release to paste.",
-                );
-                shortcut_editor(ui, wheel, hotkey::Shortcut::Wheel);
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if switch(ui, *wheel_sound).clicked() {
-                        *wheel_sound = !*wheel_sound;
-                        let mut cfg = Config::load();
-                        cfg.wheel_sound = *wheel_sound;
-                        let _ = cfg.save();
-                        if *wheel_sound {
-                            // preview: a little run up the wheel
-                            std::thread::spawn(|| {
-                                let s = crate::sound::Sound::start(true);
-                                for i in 0..4 {
-                                    s.play(crate::sound::Cue::Tick(i, 10));
-                                    std::thread::sleep(Duration::from_millis(90));
-                                }
-                                s.finish();
-                            });
+            // The clip wheel (and its "paste all") is Linux-only so far.
+            if cfg!(target_os = "linux") {
+                card.show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    section(
+                        ui,
+                        "Clip wheel",
+                        "Hold the modifier and tap the key: a wheel of your latest clips (up to 20) appears at the cursor. Scroll, then release to paste.",
+                    );
+                    shortcut_editor(ui, wheel, hotkey::Shortcut::Wheel);
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if switch(ui, *wheel_sound).clicked() {
+                            *wheel_sound = !*wheel_sound;
+                            let mut cfg = Config::load();
+                            cfg.wheel_sound = *wheel_sound;
+                            let _ = cfg.save();
+                            if *wheel_sound {
+                                // preview: a little run up the wheel
+                                std::thread::spawn(|| {
+                                    let s = crate::sound::Sound::start(true);
+                                    for i in 0..4 {
+                                        s.play(crate::sound::Cue::Tick(i, 10));
+                                        std::thread::sleep(Duration::from_millis(90));
+                                    }
+                                    s.finish();
+                                });
+                            }
                         }
-                    }
-                    ui.label(egui::RichText::new(if *wheel_sound { "Tick sound as the selection moves" } else { "Silent" }).size(13.0));
+                        ui.label(egui::RichText::new(if *wheel_sound { "Tick sound as the selection moves" } else { "Silent" }).size(13.0));
+                    });
                 });
-            });
-            ui.add_space(8.0);
-            card.show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                section(
-                    ui,
-                    "Paste all",
-                    "Middle-click the Clippy logo in the clip wheel to paste every clip on the wheel at once, oldest first, with this between them.",
-                );
-                bulk_editor(ui, bulk);
-            });
+                ui.add_space(8.0);
+                card.show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    section(
+                        ui,
+                        "Paste all",
+                        "Middle-click the Clippy logo in the clip wheel to paste every clip on the wheel at once, oldest first, with this between them.",
+                    );
+                    bulk_editor(ui, bulk);
+                });
+            } else {
+                let _ = (&mut *wheel, &mut *wheel_sound, &mut *bulk);
+                card.show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    section(
+                        ui,
+                        "Clip wheel",
+                        "The clip wheel (a ring of your latest clips at the cursor) is available on Linux for now. macOS support is on the way.",
+                    );
+                });
+            }
             ui.add_space(8.0);
             card.show(ui, |ui| {
                 ui.set_width(ui.available_width());

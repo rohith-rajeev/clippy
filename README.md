@@ -26,7 +26,7 @@ you copy and pastes any of it back in a few keystrokes.
 
 ## Install
 
-Current version: **1.0.1**. Every download is on the
+Current version: **1.0.2**. Every download is on the
 [releases page](https://github.com/rohith-rajeev/clippy/releases/latest).
 
 ### Any Linux or Mac: one line
@@ -36,8 +36,11 @@ curl -fsSL https://raw.githubusercontent.com/rohith-rajeev/clippy/main/install.s
 ```
 
 This picks the right build for your machine (Linux x86_64 / arm64, macOS Intel /
-Apple Silicon), puts `clippy` in `~/.local/bin`, and sets up autostart, the app
-icon, the launcher entry and the hotkeys. No root needed.
+Apple Silicon) and sets up autostart, the app icon, the launcher entry and the
+hotkeys. On Linux it puts `clippy` in `~/.local/bin` (no root needed). On macOS it
+installs **Clippy.app** in Applications (find it in Launchpad; to keep it in the
+Dock, right-click its Dock icon → Options → Keep in Dock) and links the `clippy`
+command to it.
 
 ### Ubuntu, Debian, Mint, Pop!_OS (.deb)
 
@@ -125,6 +128,8 @@ terminals and GUI apps alike. You can change it with `paste_keys`.
 ## The clip wheel
 
 <p align="center"><img src="assets/screenshot-wheel.png" width="360" alt="Clippy clip wheel"></p>
+
+> The clip wheel is available on Linux. macOS support is on the way.
 
 Like switching weapons mid-game: **hold <kbd>Alt</kbd>, tap <kbd>`</kbd>** and a
 ring of your latest clips (up to 20) pops out at the mouse cursor.

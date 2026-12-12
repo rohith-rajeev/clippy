@@ -230,7 +230,8 @@ impl Channel {
             Channel::AppImage(_) => format!("Clippy-{arch}.AppImage"),
             Channel::Deb => format!("clippy_{}.deb", if arch == "aarch64" { "arm64" } else { "amd64" }),
             Channel::MacApp(_) => "Clippy-macos.dmg".into(),
-            Channel::Binary(_) if cfg!(target_os = "macos") => "clippy-macos-universal.tar.gz".into(),
+            // a bare binary on macOS moves into a proper Clippy.app (Launchpad, Dock)
+            Channel::Binary(_) if cfg!(target_os = "macos") => "Clippy-macos.dmg".into(),
             Channel::Binary(_) => format!("clippy-linux-{arch}.tar.gz"),
             Channel::Source => return None,
         })
@@ -267,6 +268,10 @@ pub fn upgrade(r: &Release) -> Result<String, String> {
             }
         }
         Channel::MacApp(app) => replace_app(&file, app, &tmp),
+        Channel::Binary(exe) if cfg!(target_os = "macos") => {
+            let app = mac_app_home().join("Clippy.app");
+            replace_app(&file, &app, &tmp).and_then(|()| adopt_app(exe, &app))
+        }
         Channel::Binary(exe) => {
             let ok = Command::new("tar").arg("-xzf").arg(&file).arg("-C").arg(&tmp).status().is_ok_and(|s| s.success());
             if ok { replace_file(&tmp.join("clippy"), exe) } else { Err("could not unpack the download".into()) }
@@ -275,7 +280,9 @@ pub fn upgrade(r: &Release) -> Result<String, String> {
     };
     let _ = std::fs::remove_dir_all(&tmp);
     res?;
-    restart_daemon(&ch);
+    if !(cfg!(target_os = "macos") && matches!(ch, Channel::Binary(_))) {
+        restart_daemon(&ch); // (adopt_app already restarted it from the app)
+    }
     Ok(format!("Updated to Clippy {} – reopen Clippy to use it.", r.version))
 }
 
@@ -323,6 +330,10 @@ fn replace_app(dmg: &Path, app: &Path, tmp: &Path) -> Result<(), String> {
     if !copied {
         return Err(format!("cannot write next to {}", app.display()));
     }
+    if !app.exists() {
+        // first time as an app (moving from a bare binary)
+        return std::fs::rename(&staged, app).map_err(|e| format!("cannot create {}: {e}", app.display()));
+    }
     let old = app.with_extension("app-old");
     let _ = std::fs::remove_dir_all(&old);
     std::fs::rename(app, &old).map_err(|e| format!("cannot replace {}: {e}", app.display()))?;
@@ -331,6 +342,30 @@ fn replace_app(dmg: &Path, app: &Path, tmp: &Path) -> Result<(), String> {
         return Err(format!("cannot replace {}: {e}", app.display()));
     }
     let _ = std::fs::remove_dir_all(&old);
+    Ok(())
+}
+
+/// Where a new Clippy.app goes: /Applications if we may write there
+/// (admin users), else ~/Applications – both show up in Launchpad.
+pub fn mac_app_home() -> PathBuf {
+    let system = PathBuf::from("/Applications");
+    let probe = system.join(format!(".clippy-probe-{}", std::process::id()));
+    if std::fs::write(&probe, b"").is_ok() {
+        let _ = std::fs::remove_file(&probe);
+        return system;
+    }
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Applications");
+    let _ = std::fs::create_dir_all(&home);
+    home
+}
+
+/// The bare binary at `exe` becomes a link into `app`, and login start-up,
+/// hotkeys and the daemon switch over to the app.
+fn adopt_app(exe: &Path, app: &Path) -> Result<(), String> {
+    let inner = app.join("Contents/MacOS/clippy");
+    let _ = std::fs::remove_file(exe);
+    std::os::unix::fs::symlink(&inner, exe).map_err(|e| format!("cannot link {}: {e}", exe.display()))?;
+    let _ = Command::new(&inner).arg("install").status();
     Ok(())
 }
 
