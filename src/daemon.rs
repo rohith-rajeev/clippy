@@ -73,15 +73,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         cfg,
     });
 
-    // Screenshot sessions must not read or claim the real clipboard.
-    // A sentinel file is checked too: the env var alone was not enough to
-    // keep a capture daemon from opening the real clipboard.
-    let watch_clipboard = std::env::var_os("CLIPPY_NO_WATCH").is_none()
-        && !std::path::Path::new("/tmp/clippy-promo/no-watch").exists();
-    eprintln!(
-        "clippy: watch_clipboard={watch_clipboard} CLIPPY_NO_WATCH={:?}",
-        std::env::var_os("CLIPPY_NO_WATCH")
-    );
+    // Tests and screenshot sessions set CLIPPY_NO_WATCH on their own daemon so
+    // it never reads or claims the real clipboard. Only that process's own
+    // environment counts: nothing global may switch off a user's Clippy.
+    let watch_clipboard = std::env::var_os("CLIPPY_NO_WATCH").is_none();
+    if !watch_clipboard {
+        eprintln!("clippy: CLIPPY_NO_WATCH is set – not watching the clipboard");
+    }
 
     // After a restart/login the clipboard may be empty: offer the last clip again.
     #[cfg(target_os = "linux")]

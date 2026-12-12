@@ -138,13 +138,23 @@ pub fn fetch_latest() -> Result<Option<Release>, String> {
 
 /// Check for a newer release. `force` skips the cache (the "Check now"
 /// button, `clippy update`). Returns the release if it is newer than us.
+/// A release only counts once the file this install upgrades from is
+/// attached: right after publishing, the downloads are still being built.
+fn ready(r: &Release) -> bool {
+    is_newer(&r.version, VERSION)
+        && match channel().asset_name() {
+            Some(name) => r.assets.iter().any(|(n, _, _)| *n == name),
+            None => true, // source builds: just say there is a new version
+        }
+}
+
 pub fn check(force: bool) -> Result<Option<Release>, String> {
     let mut c = load_cache();
     let now = crate::store::now_ms();
     // tests: CLIPPY_UPDATE_OFFLINE=1 answers from the cache only
     let offline = std::env::var_os("CLIPPY_UPDATE_OFFLINE").is_some();
     if offline || (!force && now.saturating_sub(c.checked) < CHECK_EVERY_MS) {
-        return Ok(c.latest.filter(|r| is_newer(&r.version, VERSION)));
+        return Ok(c.latest.filter(ready));
     }
     let r = fetch_latest();
     c.checked = now; // also after a failure: don't retry on every open
@@ -152,7 +162,7 @@ pub fn check(force: bool) -> Result<Option<Release>, String> {
         c.latest = latest.clone();
     }
     save_cache(&c);
-    r.map(|latest| latest.filter(|r| is_newer(&r.version, VERSION)))
+    r.map(|latest| latest.filter(ready))
 }
 
 /// The update to offer right now, if any (from the cache – no network):
@@ -160,7 +170,7 @@ pub fn check(force: bool) -> Result<Option<Release>, String> {
 pub fn pending() -> Option<Release> {
     let c = load_cache();
     let r = c.latest?;
-    (is_newer(&r.version, VERSION) && c.skipped.as_deref() != Some(r.version.as_str()) && crate::store::now_ms() >= c.snooze_until)
+    (ready(&r) && c.skipped.as_deref() != Some(r.version.as_str()) && crate::store::now_ms() >= c.snooze_until)
         .then_some(r)
 }
 
