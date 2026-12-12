@@ -1,6 +1,6 @@
 [package]
 name = "clippy"
-version = "1.0.3"
+version = "1.0.4"
 edition = "2024"
 description = "Clippy – a tiny, fast clipboard history for Linux and macOS"
 repository = "https://github.com/rohith-rajeev/clippy"

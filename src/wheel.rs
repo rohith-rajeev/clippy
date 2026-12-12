@@ -75,8 +75,9 @@ mod linux {
     struct Clip {
         id: u64,
         label: String,
-        /// `label` shortened to fit its slice, measured with the real fonts.
-        fitted: Option<String>,
+        /// `label` shortened to fit its slice, measured with the real fonts,
+        /// with the room (px) it was fitted to.
+        fitted: Option<(f32, String)>,
         preview: String,
         meta: String,
         image: Option<store::ImageInfo>,
@@ -372,31 +373,32 @@ mod linux {
             p.circle_filled(center, r_out + 8.0 * s, fade(rgba(color::INK, 215)));
             p.circle_stroke(center, r_out + 6.0 * s, Stroke::new(2.0, fade(rgba(color::VIOLET, 90))));
 
-            // Fit labels to their slice once, by measured width – CJK and emoji
-            // are much wider than Latin letters, so a character count won't do.
+            // Fit each label to the room its own slice really has (the slice's
+            // shape, not a fixed width), by measured width: CJK and emoji are
+            // much wider than Latin letters, so a character count won't do.
             let radial = n > ACROSS_MAX;
-            let slot_w = if radial {
-                R_OUT - R_IN - 40.0 // along the spoke: the ring's depth, whatever the count
-            } else {
-                (2.0 * 130.0 * (step / 2.0).sin() - 6.0).min(110.0)
-            };
-            let label_font = |selected: bool| FontId::proportional(match (radial, selected) {
+            let size = |selected: bool| match (radial, selected) {
                 (false, true) => 13.5,
                 (false, false) => 12.5,
                 (true, true) => 12.5,
                 (true, false) => 11.5,
-            });
-            for c in self.clips.iter_mut().filter(|c| c.fitted.is_none()) {
-                c.fitted = Some(fit_label(p, &c.label, label_font(true), slot_w));
+            };
+            // text scales with the ring while it opens / closes – never spills out
+            let fs = s.clamp(0.3, 1.0);
+            let label_font = |selected: bool| FontId::proportional(size(selected) * fs);
+            // default label centre at full size (badges sit here); the ring's
+            // inner part holds the slot number
+            let label_at = if radial { (R_IN + 24.0 + R_OUT - 6.0) / 2.0 } else { (R_IN + R_OUT) / 2.0 + 14.0 };
+            let places = label_places(n, step, gap, size(true) * 1.15, radial);
+            for i in 0..self.clips.len().min(n) {
+                let (room, _) = places[i];
+                let c = &mut self.clips[i];
+                if c.fitted.as_ref().is_none_or(|(r, _)| (r - room).abs() > 0.5) {
+                    c.fitted = Some((room, fit_label(p, &c.label, FontId::proportional(size(true)), room)));
+                }
             }
             // where a slice's label (or trash badge) sits
-            let label_r = |pop: f32| {
-                if radial {
-                    (r_in + 30.0 * s + r_out - 6.0 * s) / 2.0 + pop * 0.5
-                } else {
-                    (r_in + r_out) / 2.0 + 14.0 + pop * 0.5
-                }
-            };
+            let label_r = |pop: f32| label_at * s + pop * 0.5;
             for i in 0..n {
                 let trashing = self.trash.filter(|(t, _)| *t == i && !self.clips.is_empty());
                 let selected = (i == self.sel || trashing.is_some()) && !self.clips.is_empty();
@@ -422,7 +424,7 @@ mod linux {
                         center + dir * (r_in + if radial { 14.0 } else { 20.0 }),
                         Align2::CENTER_CENTER,
                         num,
-                        FontId::monospace(if radial { 9.5 } else { 11.0 }),
+                        FontId::monospace(if radial { 9.5 } else { 11.0 } * fs),
                         (if trashing.is_some() { Color32::WHITE } else if selected { rgb(color::TEAL) } else { rgb(color::MUTED) }).gamma_multiply(ta),
                     );
                     if let Some((_, since)) = trashing {
@@ -431,8 +433,8 @@ mod linux {
                     } else if let Some(c) = self.clips.get(i) {
                         let col = if selected { Color32::WHITE } else { rgb(color::TEXT) };
                         let col = if c.image.is_some() { if selected { Color32::WHITE } else { rgb(color::TEAL) } } else { col };
-                        let text = c.fitted.as_deref().unwrap_or(&c.label).to_string();
-                        let at = center + dir * label_r(pop);
+                        let text = c.fitted.as_ref().map(|(_, t)| t.clone()).unwrap_or_else(|| c.label.clone());
+                        let at = center + dir * (places[i].1 * s + pop * 0.5);
                         if radial {
                             // along the spoke, flipped on the left so it never reads upside down
                             let angle = if dir.x < -0.01 { mid + std::f32::consts::PI } else { mid };
@@ -645,6 +647,24 @@ mod linux {
         }
 
         #[test]
+        fn labels_have_room_in_every_slice() {
+            use std::f32::consts::TAU;
+            for n in 1..=MAX_ITEMS {
+                let radial = n > ACROSS_MAX;
+                let step = TAU / n as f32;
+                let places = label_places(n, step, 0.035, 15.0, radial);
+                for (i, &(room, at)) in places.iter().enumerate() {
+                    // enough for a few characters, and never past the ring
+                    assert!(room >= 40.0, "n={n} slice {i}: only {room} px");
+                    assert!(at > R_IN && at < R_OUT, "n={n} slice {i}: label at {at}");
+                    // the box it promises really is inside the slice
+                    let mid = -std::f32::consts::FRAC_PI_2 + i as f32 * step;
+                    assert!(label_room(mid, step / 2.0 - 0.035, at, 15.0, radial) >= room - 0.5);
+                }
+            }
+        }
+
+        #[test]
         fn card_goes_where_it_fits() {
             // the real setup: right monitor 1920x1080 at x=1920, top bar 32px, root 3840x1195
             let window = r(0.0, 0.0, 3840.0, 1195.0);
@@ -713,6 +733,65 @@ mod linux {
     }
 
     /// The longest prefix of `text` (whole symbols, plus `…` if cut) that fits in `max_w`.
+    /// The widest label (px, at full size) that fits inside slice `mid` (±`half`
+    /// radians) with its centre `at` px from the hub: a box `h` tall, laid
+    /// horizontally – or along the spoke when `radial` – that stays clear of the
+    /// slice's edges, its slot number and its rim.
+    /// For each of `n` slices: the room a label has and the distance from the
+    /// hub where it gets the most (full-size px). Cached per slice count.
+    fn label_places(n: usize, step: f32, gap: f32, h: f32, radial: bool) -> std::sync::Arc<Vec<(f32, f32)>> {
+        use std::collections::HashMap;
+        use std::sync::{Arc, Mutex, OnceLock};
+        static CACHE: OnceLock<Mutex<HashMap<(usize, u32), Arc<Vec<(f32, f32)>>>>> = OnceLock::new();
+        let key = (n, (h * 100.0) as u32);
+        let cache = CACHE.get_or_init(Default::default);
+        if let Some(v) = cache.lock().unwrap().get(&key) {
+            return v.clone();
+        }
+        let r_lo = if radial { R_IN + 24.0 } else { R_IN + 30.0 };
+        let v: Vec<(f32, f32)> = (0..n)
+            .map(|i| {
+                let mid = -FRAC_PI_2 + i as f32 * step;
+                // slide the label along its slice to where it fits widest
+                (0..=12)
+                    .map(|k| {
+                        let at = r_lo + (R_OUT - r_lo) * k as f32 / 12.0;
+                        (label_room(mid, step / 2.0 - gap, at, h, radial), at)
+                    })
+                    .fold((0.0, (r_lo + R_OUT) / 2.0), |best, c| if c.0 > best.0 + 0.5 { c } else { best })
+            })
+            .collect();
+        let v = Arc::new(v);
+        cache.lock().unwrap().insert(key, v.clone());
+        v
+    }
+
+    fn label_room(mid: f32, half: f32, at: f32, h: f32, radial: bool) -> f32 {
+        const PAD: f32 = 4.0;
+        let (r_lo, r_hi) = (if radial { R_IN + 24.0 } else { R_IN + 30.0 }, R_OUT - PAD);
+        let dir = Vec2::angled(mid);
+        let (along, across) = if radial { (dir, dir.rot90()) } else { (Vec2::X, Vec2::Y) };
+        let centre = dir * at;
+        let inside = |q: Vec2| {
+            let r = q.length();
+            let off = (q.y.atan2(q.x) - mid + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+            // distance from the nearer slice edge, measured across the edge
+            r >= r_lo && r <= r_hi && off.abs() < half && r * (half - off.abs()).sin() >= PAD
+        };
+        let fits = |w: f32| {
+            (0..=8).all(|k| {
+                let t = -w / 2.0 + w * k as f32 / 8.0;
+                [-h / 2.0, 0.0, h / 2.0].iter().all(|&u| inside(centre + along * t + across * u))
+            })
+        };
+        let (mut lo, mut hi) = (0.0f32, 2.0 * R_OUT);
+        for _ in 0..14 {
+            let m = (lo + hi) / 2.0;
+            if fits(m) { lo = m } else { hi = m }
+        }
+        lo
+    }
+
     fn fit_label(p: &egui::Painter, text: &str, font: FontId, max_w: f32) -> String {
         let width = |s: &str| p.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x;
         if width(text) <= max_w {
@@ -1476,6 +1555,8 @@ mod linux {
                     );
                 }
             }
+            // a pending test capture keeps frames coming until it is taken
+            dirty |= dump.is_some();
             if let (Some(raster), true) = (raster.as_mut(), (dirty || animating) && wheel.phase != Phase::Waiting) {
                 dirty = false;
                 let (cw, ch) = (wheel.lay.canvas.width() as usize, wheel.lay.canvas.height() as usize);
@@ -1499,7 +1580,13 @@ mod linux {
                 if let Some(path) = &dump {
                     // Wait until the open animation and the font atlas have settled, then
                     // save once and leave without pasting.
-                    if matches!(wheel.phase, Phase::Open) && wheel.phase_start.elapsed() >= Duration::from_millis(650) {
+                    // (CLIPPY_WHEEL_DUMP_OPENING_MS=n: a frame n ms into the opening animation)
+                    let mid_open = std::env::var("CLIPPY_WHEEL_DUMP_OPENING_MS").ok().and_then(|v| v.parse::<u64>().ok());
+                    let due = match mid_open {
+                        Some(ms) => matches!(wheel.phase, Phase::Opening) && wheel.phase_start.elapsed() >= Duration::from_millis(ms),
+                        None => matches!(wheel.phase, Phase::Open) && wheel.phase_start.elapsed() >= Duration::from_millis(650),
+                    };
+                    if due {
                         let rgba: Vec<u8> = bgra.chunks(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
                         let _ = image::save_buffer(path, &rgba, cw as u32, ch as u32, image::ColorType::Rgba8);
                         break None;
