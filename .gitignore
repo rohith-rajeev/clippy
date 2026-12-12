@@ -1,1 +1,5 @@
 /target
+
+# local promo material (not part of the project)
+/capture_promo.py
+/screenshots/
