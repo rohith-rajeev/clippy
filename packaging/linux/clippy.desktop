@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Clippy
+Comment=Clipboard history at the speed of thought
+Exec=clippy show
+Icon=clippy
+Terminal=false
+Categories=Utility;
+Keywords=clipboard;history;paste;copy;
+StartupWMClass=clippy

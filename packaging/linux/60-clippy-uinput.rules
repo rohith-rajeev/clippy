@@ -1,0 +1,4 @@
+# Clippy: let the logged-in user's session type the paste keystroke on Wayland
+# (a virtual keyboard through /dev/uinput). Without it Clippy still copies;
+# you press Ctrl+V yourself.
+KERNEL=="uinput", TAG+="uaccess"

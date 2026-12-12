@@ -1,0 +1,108 @@
+# Builds and attaches every download when a GitHub release is published:
+#   Linux  x86_64 + aarch64: .deb, AppImage, bare binary (.tar.gz)
+#   macOS  universal:        .dmg, bare binary (.tar.gz)
+# Asset names carry no version, so ".../releases/latest/download/<name>" links
+# in the README always point at the newest build.
+#
+# Release from a private repo, updates for everyone: set the repository
+# variable RELEASES_REPO (e.g. "you/clippy-releases", a public repo) and the
+# secret RELEASES_TOKEN (a token with contents:write on it). Builds then check
+# that repo for updates and the downloads are mirrored there.
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to (re)build, e.g. v1.0.0"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  CLIPPY_UPDATE_REPO: ${{ vars.RELEASES_REPO || github.repository }}
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, arch: x86_64, deb: amd64 }
+          - { runner: ubuntu-22.04-arm, arch: aarch64, deb: arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Version matches the tag
+        run: |
+          v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          [ "v$v" = "$TAG" ] || [ "$v" = "$TAG" ] || { echo "::error::Cargo.toml says $v but the tag is $TAG"; exit 1; }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release
+      - run: cargo build --release
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb
+      - name: Debian package
+        run: |
+          mkdir -p dist
+          cargo deb --no-build --no-strip --output dist/clippy_${{ matrix.deb }}.deb
+      - name: AppImage
+        run: packaging/build-appimage.sh ${{ matrix.arch }} dist
+      - name: Binary
+        run: tar -czf dist/clippy-linux-${{ matrix.arch }}.tar.gz -C target/release clippy
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin, aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --target aarch64-apple-darwin
+      - run: cargo build --release --target x86_64-apple-darwin
+      - run: packaging/build-macos.sh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+
+  publish:
+    needs: [linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/* --clobber --repo "${{ github.repository }}"
+      - name: Mirror to the public releases repo
+        if: ${{ vars.RELEASES_REPO != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          SOURCE_TOKEN: ${{ github.token }}
+          RELEASES_REPO: ${{ vars.RELEASES_REPO }}
+        run: |
+          GH_TOKEN="$SOURCE_TOKEN" gh release view "$TAG" --repo "${{ github.repository }}" --json body -q .body > notes.md
+          gh release view "$TAG" --repo "$RELEASES_REPO" >/dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$RELEASES_REPO" --title "Clippy ${TAG#v}" --notes-file notes.md
+          gh release upload "$TAG" dist/* --clobber --repo "$RELEASES_REPO"

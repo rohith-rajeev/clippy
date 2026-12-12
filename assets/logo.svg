@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Clippy</title>
+  <!-- Flat 2D mark: violet squircle, teal history card, white current clip. Keep in sync with src/brand.rs -->
+  <rect width="512" height="512" rx="122.88" fill="#7C5CFF"/>
+  <rect x="166.4" y="156.16" width="225.28" height="266.24" rx="35.84" fill="#22D3C5"/>
+  <rect x="120.32" y="115.2" width="225.28" height="266.24" rx="35.84" fill="#FFFFFF"/>
+  <rect x="166.4" y="208.38" width="128" height="28.67" rx="14.34" fill="#7C5CFF"/>
+  <rect x="166.4" y="269.82" width="87.04" height="28.67" rx="14.34" fill="#7C5CFF"/>
+  <rect x="186.88" y="89.6" width="92.16" height="51.2" rx="25.6" fill="#14122B"/>
+</svg>
