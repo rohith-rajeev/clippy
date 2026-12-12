@@ -24,7 +24,7 @@ use crate::ipc::{self, Request};
 use crate::store::{self, Entry, Kind};
 use crate::update;
 
-const W: f32 = 660.0;
+const W: f32 = 700.0;
 const H: f32 = 500.0;
 const ROW_H: f32 = 34.0;
 const PREVIEW_BYTES: usize = 16 * 1024;
@@ -1357,14 +1357,28 @@ impl Picker {
                 ("Esc".to_string(), "close"),
             ]
         };
+        // measure first, then spread the hints over the full width so the
+        // last one ends on the right margin, mirroring the left one
+        let laid: Vec<_> = hints
+            .into_iter()
+            .map(|(key, what)| {
+                let k = p.layout_no_wrap(key, FontId::monospace(11.0), rgb(color::TEXT));
+                let w = p.layout_no_wrap(what.to_string(), FontId::proportional(11.5), rgb(color::MUTED));
+                (k, w)
+            })
+            .collect();
+        let width = |(k, w): &(std::sync::Arc<egui::Galley>, std::sync::Arc<egui::Galley>)| k.size().x + 10.0 + 5.0 + w.size().x;
+        let total: f32 = laid.iter().map(width).sum();
+        let gap = if laid.len() > 3 { ((rect.width() - total) / (laid.len() - 1) as f32).clamp(10.0, 24.0) } else { 12.0 };
         let mut x = rect.left();
-        for (key, what) in hints {
-            let g = p.layout_no_wrap(key, FontId::monospace(11.0), rgb(color::TEXT));
-            let cap = Rect::from_min_size(Pos2::new(x, rect.center().y - 9.0), Vec2::new(g.size().x + 10.0, 18.0));
+        for item in laid {
+            let w = width(&item);
+            let (k, what) = item;
+            let cap = Rect::from_min_size(Pos2::new(x, rect.center().y - 9.0), Vec2::new(k.size().x + 10.0, 18.0));
             p.rect_filled(cap, CornerRadius::same(5), rgb(color::SURFACE_HI));
-            p.galley(Pos2::new(cap.left() + 5.0, cap.center().y - g.size().y / 2.0), g, rgb(color::TEXT));
-            let t = p.text(Pos2::new(cap.right() + 5.0, rect.center().y), Align2::LEFT_CENTER, what, FontId::proportional(11.5), rgb(color::MUTED));
-            x = t.right() + 12.0;
+            p.galley(Pos2::new(cap.left() + 5.0, cap.center().y - k.size().y / 2.0), k, rgb(color::TEXT));
+            p.galley(Pos2::new(cap.right() + 5.0, rect.center().y - what.size().y / 2.0), what, rgb(color::MUTED));
+            x += w + gap;
         }
         if let Some((msg, at)) = &self.toast {
             if at.elapsed() < Duration::from_millis(2500) {
