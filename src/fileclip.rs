@@ -14,9 +14,8 @@ use std::path::{Path, PathBuf};
 /// Percent-encode a path into a `file://` URI.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn to_uri(p: &Path) -> String {
-    use std::os::unix::ffi::OsStrExt;
     let mut s = String::from("file://");
-    for &b in p.as_os_str().as_bytes() {
+    for &b in p.as_os_str().as_encoded_bytes() {
         if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
             s.push(b as char);
         } else {

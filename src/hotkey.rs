@@ -15,6 +15,7 @@ pub fn display(spec: &str) -> String {
             "shift" if cfg!(target_os = "macos") => "⇧".into(),
             "alt" | "option" if cfg!(target_os = "macos") => "⌥".into(),
             "ctrl" | "control" if cfg!(target_os = "macos") => "⌃".into(),
+            "super" | "cmd" | "meta" if cfg!(windows) => "Win".into(),
             "super" | "cmd" | "meta" => "Super".into(),
             "ctrl" | "control" => "Ctrl".into(),
             "backquote" => "`".into(),
@@ -127,7 +128,7 @@ mod tests {
         assert!(validate("shift+v").is_err(), "shift only");
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     #[test]
     fn display_linux() {
         assert_eq!(display("super+shift+v"), "Super+Shift+V");

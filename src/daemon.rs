@@ -1,8 +1,8 @@
 //! The background service: watches the clipboard, keeps history, serves the
-//! picker/CLI over a Unix socket and (where possible) owns the global hotkey.
+//! picker/CLI over a local socket and (where possible) owns the global hotkey.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
+use crate::sys::UnixStream;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -31,28 +31,18 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     // Single instance, even if two daemons start at the same moment.
     config::ensure_private_dir(&config::data_dir());
-    let lock = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(config::data_dir().join("daemon.lock"))?;
-    {
-        use std::os::unix::io::AsRawFd;
-        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            println!("Clippy daemon is already running.");
-            return Ok(());
-        }
-    }
+    let Some(lock) = crate::sys::try_lock(&config::data_dir().join("daemon.lock")) else {
+        println!("Clippy daemon is already running.");
+        return Ok(());
+    };
     std::mem::forget(lock);
+    #[cfg(windows)]
+    prune_temp_files();
+    crate::update::cleanup_old_exe();
     Config::write_default_if_missing();
     let cfg = Config::load();
     let sock = config::socket_path();
-    let _ = std::fs::remove_file(&sock);
-    let listener = UnixListener::bind(&sock)?;
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600))?;
-    }
+    let listener = crate::sys::bind_private(&sock)?;
 
     // Keep one clipboard handle alive for the daemon's lifetime: on X11 this
     // keeps arboard's selection-serving thread (and our ownership) alive.
@@ -262,7 +252,7 @@ fn put_run(state: &State, run: &Run) -> Result<(), String> {
         Run::Text(t) => set_text_clipboard(t),
         #[cfg(target_os = "linux")]
         Run::Files(p) => state.files.as_ref().ok_or("file clipboard unavailable")?.set(p.clone()),
-        #[cfg(target_os = "macos")]
+        #[cfg(not(target_os = "linux"))]
         Run::Files(p) => arboard::Clipboard::new().and_then(|mut c| c.set().file_list(p)).map_err(|e| e.to_string()),
     }
 }
@@ -307,7 +297,7 @@ fn set_clipboard(state: &State, id: u64) -> Result<(), String> {
             }
             #[cfg(target_os = "linux")]
             state.files.as_ref().ok_or("file clipboard unavailable")?.set(paths)?;
-            #[cfg(target_os = "macos")]
+            #[cfg(not(target_os = "linux"))]
             cb.set().file_list(&paths).map_err(|e| e.to_string())?;
         }
         Kind::Image => {
@@ -470,9 +460,28 @@ fn reply(mut stream: &UnixStream, resp: Response) {
 }
 
 fn spawn_picker(cmd: &'static str) {
-    if let Ok(exe) = Ok::<_, ()>(crate::self_exe()) {
-        if let Ok(mut child) = std::process::Command::new(exe).arg(cmd).spawn() {
-            std::thread::spawn(move || child.wait());
+    // Windows: we just got the hotkey, so we may hand the right to come to
+    // the front on to the window we start.
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(u32::MAX); // ASFW_ANY
+    }
+    if let Ok(mut child) = std::process::Command::new(crate::self_exe()).arg(cmd).spawn() {
+        std::thread::spawn(move || child.wait());
+    }
+}
+
+/// Windows has no tmpfiles cleaner: drop bulky clip files (images, long
+/// texts) older than 10 days, as Linux does for /tmp.
+#[cfg(windows)]
+fn prune_temp_files() {
+    let max_age = Duration::from_secs(10 * 24 * 3600);
+    for dir in [config::images_dir(), config::texts_dir()] {
+        for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let old = f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > max_age);
+            if old {
+                let _ = std::fs::remove_file(f.path());
+            }
         }
     }
 }
@@ -480,9 +489,8 @@ fn spawn_picker(cmd: &'static str) {
 /// Whether the daemon should grab the hotkey itself. On GNOME (and on any
 /// Wayland session) apps cannot grab global keys; `clippy install` registers
 /// a desktop shortcut that runs `clippy show` instead.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn builtin_hotkey_supported() -> bool {
-    if cfg!(target_os = "macos") {
+    if !cfg!(target_os = "linux") {
         return true;
     }
     let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
@@ -507,8 +515,7 @@ fn register_hotkey(spec: &str, wheel: &str) -> Option<global_hotkey::GlobalHotKe
         }
     };
     let picker_id = register(spec);
-    // The wheel renderer is X11-only for now.
-    let wheel_id = if cfg!(target_os = "linux") { register(wheel) } else { None };
+    let wheel_id = register(wheel);
     GlobalHotKeyEvent::set_event_handler(Some(move |ev: GlobalHotKeyEvent| {
         if ev.state() == HotKeyState::Pressed {
             if Some(ev.id()) == wheel_id {
@@ -526,6 +533,20 @@ fn run_hotkey_loop(cfg: &Config) {
     let _manager = if builtin_hotkey_supported() { register_hotkey(&cfg.hotkey, &cfg.wheel_hotkey) } else { None };
     loop {
         std::thread::park();
+    }
+}
+
+#[cfg(windows)]
+fn run_hotkey_loop(cfg: &Config) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, TranslateMessage, MSG};
+    // Hotkeys arrive as window messages on the thread that registered them.
+    let _manager = register_hotkey(&cfg.hotkey, &cfg.wheel_hotkey);
+    unsafe {
+        let mut msg: MSG = std::mem::zeroed();
+        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
     }
 }
 

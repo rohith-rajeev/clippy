@@ -80,7 +80,7 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
 
 fn http_get(url: &str) -> Result<Vec<u8>, String> {
     let ua = format!("Clippy/{VERSION}");
-    let out = Command::new("curl")
+    let out = crate::sys::quiet(&mut Command::new("curl"))
         .args(["-fsSL", "--max-time", "20", "-H", "Accept: application/vnd.github+json", "-A", &ua, url])
         .output()
         .or_else(|_| Command::new("wget").args(["-qO-", "--timeout=20", "-U", &ua, url]).output())
@@ -95,7 +95,7 @@ const NOT_FOUND: &str = "not found";
 
 fn download(url: &str, dest: &Path) -> Result<(), String> {
     let d = dest.display().to_string();
-    let ok = Command::new("curl")
+    let ok = crate::sys::quiet(&mut Command::new("curl"))
         .args(["-fL", "--max-time", "600", "-s", "-o", &d, url])
         .status()
         .or_else(|_| Command::new("wget").args(["-q", "-O", &d, url]).status())
@@ -228,6 +228,7 @@ impl Channel {
             Channel::AppImage(_) => "AppImage",
             Channel::Deb => "Debian package",
             Channel::MacApp(_) => "macOS app",
+            Channel::Binary(_) if cfg!(windows) => "Windows",
             Channel::Binary(_) => "install script",
             Channel::Source => "source build",
         }
@@ -242,6 +243,8 @@ impl Channel {
             Channel::MacApp(_) => "Clippy-macos.dmg".into(),
             // a bare binary on macOS moves into a proper Clippy.app (Launchpad, Dock)
             Channel::Binary(_) if cfg!(target_os = "macos") => "Clippy-macos.dmg".into(),
+            // Windows: the installer and the portable download are the same program
+            Channel::Binary(_) if cfg!(windows) => format!("clippy-windows-{arch}.exe"),
             Channel::Binary(_) => format!("clippy-linux-{arch}.tar.gz"),
             Channel::Source => return None,
         })
@@ -282,6 +285,7 @@ pub fn upgrade(r: &Release) -> Result<String, String> {
             let app = mac_app_home().join("Clippy.app");
             replace_app(&file, &app, &tmp).and_then(|()| adopt_app(exe, &app))
         }
+        Channel::Binary(exe) if cfg!(windows) => replace_running_exe(&file, exe),
         Channel::Binary(exe) => {
             let ok = Command::new("tar").arg("-xzf").arg(&file).arg("-C").arg(&tmp).status().is_ok_and(|s| s.success());
             if ok { replace_file(&tmp.join("clippy"), exe) } else { Err("could not unpack the download".into()) }
@@ -299,6 +303,18 @@ pub fn upgrade(r: &Release) -> Result<String, String> {
 /// Check a download against GitHub's "sha256:…" digest, when there is one.
 fn verify(file: &Path, digest: &str) -> Result<(), String> {
     let Some(want) = digest.strip_prefix("sha256:") else { return Ok(()) };
+    if cfg!(windows) {
+        // certutil ships with every Windows; its hash line may have spaces
+        let out = crate::sys::quiet(&mut Command::new("certutil"))
+            .arg("-hashfile")
+            .arg(file)
+            .arg("SHA256")
+            .output()
+            .map_err(|_| "cannot verify the download (no certutil)".to_string())?;
+        let text = String::from_utf8_lossy(&out.stdout).to_lowercase();
+        let ok = text.lines().map(|l| l.replace(' ', "")).any(|l| l.trim() == want);
+        return if ok { Ok(()) } else { Err("the download is corrupt (checksum mismatch)".into()) };
+    }
     let out = Command::new("sha256sum")
         .arg(file)
         .output()
@@ -314,11 +330,31 @@ fn verify(file: &Path, digest: &str) -> Result<(), String> {
 
 /// Atomically swap `new` in for the executable at `dest` (works while it runs).
 fn replace_file(new: &Path, dest: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
     let staged = dest.with_extension("new");
     std::fs::copy(new, &staged).map_err(|e| format!("cannot write {}: {e}", dest.display()))?;
-    let _ = std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755));
+    crate::sys::make_executable(&staged);
     std::fs::rename(&staged, dest).map_err(|e| format!("cannot replace {}: {e}", dest.display()))
+}
+
+/// Windows won't overwrite a running .exe, but it will rename one: move the
+/// old program aside (removed at the next start) and put the new one in place.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn replace_running_exe(new: &Path, exe: &Path) -> Result<(), String> {
+    let old = exe.with_extension("old.exe");
+    let _ = std::fs::remove_file(&old);
+    std::fs::rename(exe, &old).map_err(|e| format!("cannot replace {}: {e}", exe.display()))?;
+    if let Err(e) = std::fs::copy(new, exe) {
+        let _ = std::fs::rename(&old, exe);
+        return Err(format!("cannot write {}: {e}", exe.display()));
+    }
+    Ok(())
+}
+
+/// Remove what `replace_running_exe` left behind (once nothing runs it).
+pub fn cleanup_old_exe() {
+    if cfg!(windows) {
+        let _ = std::fs::remove_file(crate::self_exe().with_extension("old.exe"));
+    }
 }
 
 /// Mount the DMG, copy the new Clippy.app over the installed one.
@@ -374,6 +410,7 @@ pub fn mac_app_home() -> PathBuf {
 fn adopt_app(exe: &Path, app: &Path) -> Result<(), String> {
     let inner = app.join("Contents/MacOS/clippy");
     let _ = std::fs::remove_file(exe);
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&inner, exe).map_err(|e| format!("cannot link {}: {e}", exe.display()))?;
     let _ = Command::new(&inner).arg("install").status();
     Ok(())
@@ -387,7 +424,7 @@ fn restart_daemon(ch: &Channel) {
         Channel::MacApp(app) => app.join("Contents/MacOS/clippy"),
         Channel::Source => return,
     };
-    let _ = Command::new(exe).arg("restart").status();
+    let _ = crate::sys::quiet(&mut Command::new(exe)).arg("restart").status();
 }
 
 #[cfg(test)]

@@ -26,6 +26,7 @@ const FALLBACKS: &[(&str, &[&str])] = &[
             "/usr/share/fonts/truetype/twemoji/TwitterColorEmoji-SVGinOT.ttf",
             "/usr/share/fonts/joypixels/JoyPixels.ttf",
             "/System/Library/Fonts/Apple Color Emoji.ttc", // macOS
+            "C:\\Windows\\Fonts\\seguiemj.ttf", // Windows
         ],
     ),
     (
@@ -39,14 +40,17 @@ const FALLBACKS: &[(&str, &[&str])] = &[
             "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
             "/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc",
             "/System/Library/Fonts/Hiragino Sans GB.ttc",
+            "C:\\Windows\\Fonts\\msyh.ttc",
+            "C:\\Windows\\Fonts\\YuGothR.ttc",
+            "C:\\Windows\\Fonts\\malgun.ttf",
         ],
     ),
-    ("malayalam", &["/usr/share/fonts/truetype/noto/NotoSansMalayalam-Regular.ttf", "/usr/share/fonts/opentype/malayalam/Manjari-Regular.otf", "/usr/share/fonts/truetype/lohit-malayalam/Lohit-Malayalam.ttf", "/usr/share/fonts/google-noto/NotoSansMalayalam-Regular.ttf"]),
-    ("devanagari", &["/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf", "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf", "/usr/share/fonts/google-noto/NotoSansDevanagari-Regular.ttf"]),
-    ("tamil", &["/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf", "/usr/share/fonts/truetype/lohit-tamil/Lohit-Tamil.ttf", "/usr/share/fonts/google-noto/NotoSansTamil-Regular.ttf"]),
-    ("telugu", &["/usr/share/fonts/truetype/noto/NotoSansTelugu-Regular.ttf", "/usr/share/fonts/truetype/lohit-telugu/Lohit-Telugu.ttf"]),
-    ("kannada", &["/usr/share/fonts/truetype/noto/NotoSansKannada-Regular.ttf", "/usr/share/fonts/truetype/lohit-kannada/Lohit-Kannada.ttf"]),
-    ("bengali", &["/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf", "/usr/share/fonts/truetype/lohit-bengali/Lohit-Bengali.ttf"]),
+    ("malayalam", &["/usr/share/fonts/truetype/noto/NotoSansMalayalam-Regular.ttf", "/usr/share/fonts/opentype/malayalam/Manjari-Regular.otf", "/usr/share/fonts/truetype/lohit-malayalam/Lohit-Malayalam.ttf", "/usr/share/fonts/google-noto/NotoSansMalayalam-Regular.ttf", "C:\\Windows\\Fonts\\Nirmala.ttc", "C:\\Windows\\Fonts\\Nirmala.ttf"]),
+    ("devanagari", &["/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf", "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf", "/usr/share/fonts/google-noto/NotoSansDevanagari-Regular.ttf", "C:\\Windows\\Fonts\\Nirmala.ttc", "C:\\Windows\\Fonts\\Nirmala.ttf"]),
+    ("tamil", &["/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf", "/usr/share/fonts/truetype/lohit-tamil/Lohit-Tamil.ttf", "/usr/share/fonts/google-noto/NotoSansTamil-Regular.ttf", "C:\\Windows\\Fonts\\Nirmala.ttc", "C:\\Windows\\Fonts\\Nirmala.ttf"]),
+    ("telugu", &["/usr/share/fonts/truetype/noto/NotoSansTelugu-Regular.ttf", "/usr/share/fonts/truetype/lohit-telugu/Lohit-Telugu.ttf", "C:\\Windows\\Fonts\\Nirmala.ttc", "C:\\Windows\\Fonts\\Nirmala.ttf"]),
+    ("kannada", &["/usr/share/fonts/truetype/noto/NotoSansKannada-Regular.ttf", "/usr/share/fonts/truetype/lohit-kannada/Lohit-Kannada.ttf", "C:\\Windows\\Fonts\\Nirmala.ttc", "C:\\Windows\\Fonts\\Nirmala.ttf"]),
+    ("bengali", &["/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf", "/usr/share/fonts/truetype/lohit-bengali/Lohit-Bengali.ttf", "C:\\Windows\\Fonts\\Nirmala.ttc", "C:\\Windows\\Fonts\\Nirmala.ttf"]),
     (
         "broad",
         &[
@@ -55,6 +59,7 @@ const FALLBACKS: &[(&str, &[&str])] = &[
             "/usr/share/fonts/TTF/DejaVuSans.ttf",
             "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
             "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+            "C:\\Windows\\Fonts\\segoeui.ttf",
         ],
     ),
 ];
@@ -78,11 +83,44 @@ impl AsRef<[u8]> for Mapped {
 
 impl Drop for Mapped {
     fn drop(&mut self) {
-        // SAFETY: unmapping exactly the region mmap returned.
-        unsafe { libc::munmap(self.ptr as *mut libc::c_void, self.len) };
+        // SAFETY: unmapping exactly the region mmap / MapViewOfFile returned.
+        #[cfg(unix)]
+        unsafe {
+            libc::munmap(self.ptr as *mut libc::c_void, self.len)
+        };
+        #[cfg(windows)]
+        unsafe {
+            windows_sys::Win32::System::Memory::UnmapViewOfFile(windows_sys::Win32::System::Memory::MEMORY_MAPPED_VIEW_ADDRESS {
+                Value: self.ptr as *mut _,
+            })
+        };
     }
 }
 
+#[cfg(windows)]
+fn map(path: &Path) -> Option<Mapped> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Memory::{CreateFileMappingW, MapViewOfFile, FILE_MAP_READ, PAGE_READONLY};
+    let file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len() as usize;
+    if len == 0 {
+        return None;
+    }
+    // SAFETY: a read-only view of a regular file; handles checked and closed
+    // (the view keeps the mapping alive until UnmapViewOfFile).
+    unsafe {
+        let m = CreateFileMappingW(file.as_raw_handle() as _, std::ptr::null(), PAGE_READONLY, 0, 0, std::ptr::null());
+        if m.is_null() {
+            return None;
+        }
+        let view = MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0);
+        CloseHandle(m);
+        (!view.Value.is_null()).then_some(Mapped { ptr: view.Value as *const u8, len })
+    }
+}
+
+#[cfg(unix)]
 fn map(path: &Path) -> Option<Mapped> {
     use std::os::fd::AsRawFd;
     let file = std::fs::File::open(path).ok()?;

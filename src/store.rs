@@ -97,16 +97,7 @@ pub fn prefix(s: &str, max: usize) -> &str {
 }
 
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> bool {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)
-        .and_then(|mut f| f.write_all(bytes))
-        .is_ok()
+    crate::sys::write_private(path, bytes)
 }
 
 /// Move a long text out to its own file; keep a preview in the entry.

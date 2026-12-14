@@ -1,6 +1,7 @@
 # Builds and attaches every download when a GitHub release is published:
 #   Linux  x86_64 + aarch64: .deb, AppImage, bare binary (.tar.gz)
 #   macOS  universal:        .dmg, bare binary (.tar.gz)
+#   Windows x86_64:          Clippy-Setup.exe (installer), clippy-windows-x86_64.exe (portable)
 # Asset names carry no version, so ".../releases/latest/download/<name>" links
 # in the README always point at the newest build.
 #
@@ -81,8 +82,33 @@ jobs:
           name: macos
           path: dist/*
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release
+      - run: cargo build --release
+      - name: Installer and portable .exe
+        shell: pwsh
+        run: |
+          $env:CLIPPY_VERSION = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\clippy.exe dist\clippy-windows-x86_64.exe
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Q packaging\windows\clippy.iss
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+
   publish:
-    needs: [linux, macos]
+    needs: [linux, macos, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

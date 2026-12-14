@@ -4,7 +4,7 @@
 
 <h1 align="center">Clippy</h1>
 <p align="center"><b>Clipboard history at the speed of thought.</b><br>
-A tiny, native clipboard manager for Linux and macOS: one hotkey, type, Enter.</p>
+A tiny, native clipboard manager for Linux, macOS and Windows: one hotkey, type, Enter.</p>
 
 <p align="center"><img src="assets/screenshot.png" width="620" alt="Clippy picker"></p>
 
@@ -12,8 +12,9 @@ A tiny, native clipboard manager for Linux and macOS: one hotkey, type, Enter.</
 
 ## Why
 
-Windows has <kbd>Win</kbd>+<kbd>V</kbd>. Linux and macOS have either nothing or
-apps that are much more than you need. Clippy does one job: it remembers what
+Linux and macOS have either nothing or apps that are much more than you need,
+and Windows' <kbd>Win</kbd>+<kbd>V</kbd> forgets files, can't search and has no
+clip wheel. Clippy does one job, the same way on all three: it remembers what
 you copy and pastes any of it back in a few keystrokes.
 
 | | |
@@ -26,7 +27,7 @@ you copy and pastes any of it back in a few keystrokes.
 
 ## Install
 
-Current version: **1.0.4**. Every download is on the
+Current version: **1.1.0**. Every download is on the
 [releases page](https://github.com/rohith-rajeev/clippy/releases/latest).
 
 ### Any Linux or Mac: one line
@@ -41,6 +42,20 @@ hotkeys. On Linux it puts `clippy` in `~/.local/bin` (no root needed). On macOS 
 installs **Clippy.app** in Applications (find it in Launchpad; to keep it in the
 Dock, right-click its Dock icon → Options → Keep in Dock) and links the `clippy`
 command to it.
+
+### Windows
+
+1. Download [Clippy-Setup.exe](https://github.com/rohith-rajeev/clippy/releases/latest/download/Clippy-Setup.exe)
+   and run it. It installs for your user only (no admin prompt), starts Clippy
+   at login, adds it to the Start menu and sets up the hotkeys.
+2. Clippy isn't code-signed yet, so Windows SmartScreen may say *"Windows protected
+   your PC"*: click **More info → Run anyway**.
+
+Prefer no installer? [clippy-windows-x86_64.exe](https://github.com/rohith-rajeev/clippy/releases/latest/download/clippy-windows-x86_64.exe)
+is the same program as a single file: put it anywhere and run it, and it sets
+itself up the same way. Windows 10 (1809) or newer; on ARM PCs it runs through
+Windows' x64 emulation. Uninstall from *Settings → Apps* (or `clippy uninstall`
+for the single file); your history is kept.
 
 ### Ubuntu, Debian, Mint, Pop!_OS (.deb)
 
@@ -90,7 +105,8 @@ When you open Clippy it checks GitHub for a new version in the background (at
 most every few hours). If there is one, a bar at the top offers **Upgrade**,
 **Later** or **Skip**. Upgrade downloads the new version, checks its checksum and
 installs it the same way you installed Clippy: the AppImage replaces itself,
-the .deb asks for your password, the macOS app swaps itself in place.
+the .deb asks for your password, the macOS app swaps itself in place, and on
+Windows the new clippy.exe takes the old one's place.
 
 You can also check from *Settings → Updates*, turn automatic checks off there
 (`check_updates = false`), or use the terminal:
@@ -108,6 +124,9 @@ clippy update         # check, then ask before upgrading
 | Linux, other X11 desktops | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | grabbed by the daemon |
 | Linux, KDE / sway / Hyprland (Wayland) | your choice | bind `clippy show` in your compositor settings |
 | macOS | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>V</kbd> | grabbed by the daemon |
+| Windows | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> | grabbed by the daemon (<kbd>Win</kbd>+<kbd>V</kbd> belongs to Windows) |
+
+The clip wheel is <kbd>Alt</kbd>+<kbd>`</kbd> everywhere (<kbd>⌥</kbd>+<kbd>`</kbd> on a Mac).
 
 ### Auto-paste permissions
 
@@ -120,6 +139,7 @@ After you pick an item, Clippy puts it on the clipboard **and** presses paste fo
   sudo udevadm control --reload && sudo udevadm trigger /dev/uinput
   ```
 - **Linux, X11:** works out of the box (XTest).
+- **Windows:** works out of the box (pastes with <kbd>Ctrl</kbd>+<kbd>V</kbd>).
 
 On Linux Clippy pastes with <kbd>Shift</kbd>+<kbd>Insert</kbd> and fills both the
 clipboard and the primary selection. That one keystroke pastes correctly in
@@ -129,14 +149,12 @@ terminals and GUI apps alike. You can change it with `paste_keys`.
 
 <p align="center"><img src="assets/screenshot-wheel.png" width="360" alt="Clippy clip wheel"></p>
 
-> The clip wheel is available on Linux. macOS support is on the way.
-
 Like switching weapons mid-game: **hold <kbd>Alt</kbd>, tap <kbd>`</kbd>** and a
 ring of your latest clips (up to 20) pops out at the mouse cursor.
 
 - **Scroll** (or point at a slice) to choose. Each step plays a soft pulse
   whose pitch rises around the ring, so you can hear where you are.
-- **Release <kbd>Alt</kbd>** and the clip is pasted where you were typing.
+- **Release <kbd>Alt</kbd>** (<kbd>⌥ Option</kbd> on a Mac) and the clip is pasted where you were typing.
 - **Right-click a slice** to delete that clip. A trash badge pops up while
   you hold the button; release over the slice to delete it, or move off the
   ring first to keep it.
@@ -157,7 +175,8 @@ sound off in **Settings → Clip wheel**.
 
 > GNOME uses Alt+` for "switch windows of an app"; Super+` does the same thing.
 > `clippy install` moves only the Alt variant to Clippy, and `clippy uninstall` gives it back.
-> The wheel is Linux-only for now. On macOS the default is planned as ⌥ Option + `.
+> On a Mac, ⌥ Option + ` is a dead key for typing accents (`à`); while Clippy
+> runs, that combination opens the wheel. Pick another shortcut in Settings if you need it.
 
 ## Pinned mode: Clippy as a live reference
 
@@ -179,8 +198,8 @@ Unpinned, Clippy behaves like a quick popup: pick an item and it's pasted into t
 
 Click the **gear** in the Clippy header → *Global shortcut*. Toggle the
 modifiers, click the key box and press a key, then **Save shortcut**. On GNOME
-this updates the system shortcut. On X11 desktops and macOS, Clippy re-registers
-the key itself.
+this updates the system shortcut. On X11 desktops, macOS and Windows, Clippy
+re-registers the key itself.
 
 ## Picker keys
 
@@ -212,17 +231,18 @@ clippy list | fzf | cut -f1 | xargs clippy get    # fuzzy-pick from a terminal
 
 ## Configuration
 
-`~/.config/clippy/config` (Linux) or `~/Library/Application Support/Clippy/config` (macOS):
+`~/.config/clippy/config` (Linux), `~/Library/Application Support/Clippy/config` (macOS)
+or `%APPDATA%\Clippy\config` (Windows):
 
 ```ini
-hotkey = super+shift+v        # macOS default: cmd+shift+v (or set it in the app)
+hotkey = super+shift+v        # macOS: cmd+shift+v, Windows: ctrl+alt+v (or set it in the app)
 wheel_hotkey = alt+backquote  # clip wheel: hold Alt, tap `, scroll, release
 wheel_sound = true            # soft tick while scrolling the wheel
 bulk_delimiter = "\n"         # "paste all" separator: \n, \t, \s, or any text
 always_on_top = false         # pinned window (or click the pin in the app)
 max_items = 300               # pinned items don't count against this
 auto_paste = true
-paste_keys = shift+insert     # or ctrl+v, ctrl+shift+v, cmd+v
+paste_keys = shift+insert     # or ctrl+v (Windows default), ctrl+shift+v, cmd+v (macOS default)
 paste_delay_ms = 120          # wait for focus to return before pasting
 max_text_bytes = 2097152
 images = true
@@ -235,25 +255,29 @@ Run `clippy restart` after editing. On GNOME, run `clippy install` again to appl
 ## How it works
 
 ```
- hotkey ──► clippy show (picker, egui) ──unix socket──► clippy daemon
-                 │  exits after pick                      │ history.json (0600)
-                 ▼                                        │ watcher: XFixes / NSPasteboard
-          focus returns to your app  ◄── paste keystroke ─┘ paster: uinput / XTest / CGEvent
+ hotkey ──► clippy show (picker, egui) ──local socket──► clippy daemon
+                 │  exits after pick                       │ history.json (0600)
+                 ▼                                         │ watcher: XFixes / NSPasteboard / clipboard sequence no.
+          focus returns to your app  ◄── paste keystroke ──┘ paster: uinput / XTest / CGEvent / SendInput
 ```
 
 - **Daemon** (`clippy daemon`): watches the clipboard, stores text and images,
-  serves the picker and CLI over a Unix socket, owns the clipboard after you
+  serves the picker and CLI over a local socket, owns the clipboard after you
   pick an item, and keeps the last clip alive when the app that copied it quits.
 - **Real files:** copy files in your file manager and Clippy keeps a pointer
   to them (📎 tag in the wheel and picker), never a copy. Pasting one offers
   the actual file: chat apps and browsers attach it, the file manager pastes a
   copy, editors get the path. If the file is moved or deleted the clip is
   greyed out. File clips paste with Ctrl+V.
-- **Storage:** long texts (over 4 KB) and images live in `/tmp/clippy-<uid>`,
-  which the OS clears on reboot (and prunes after 10 days unused); their clips
-  go with them. Only short clips and previews are kept in `history.json`.
+- **Storage:** long texts (over 4 KB) and images live in `/tmp/clippy-<uid>`
+  (`%TEMP%\Clippy` on Windows), which the OS clears on reboot (and prunes after
+  10 days unused; Clippy does this itself on Windows); their clips go with them. Only short clips and previews are kept in `history.json`.
 - **Picker** (`clippy show`): a short-lived window. Running it as a separate
   process is what lets it take focus on Wayland, and it costs nothing while closed.
+- **Clip wheel:** drawn on the CPU (no GPU start-up) into a transparent window
+  at the cursor: an X11 window on Linux, a layered window on Windows, a
+  borderless panel on macOS. The wheel reads whether Alt is still held straight
+  from the keyboard, so letting go is caught even mid-animation.
 - **Wayland:** Clippy uses XWayland's clipboard bridge (enabled by default on
   GNOME and KDE), so it works on compositors without the wlroots data-control
   protocol, such as GNOME.
@@ -273,8 +297,9 @@ it. Export PNGs with `clippy logo <dir>`.
 
 ## Build from source
 
-Rust 1.85+. Linux needs the usual X11/Wayland/GL development libraries, which
-are present on any desktop install. One binary, about 7.5 MB stripped.
+Rust 1.89+. Linux needs the usual X11/Wayland/GL development libraries, which
+are present on any desktop install. macOS and Windows need nothing extra. One
+binary, about 7.5 MB stripped.
 
 ```sh
 cargo build --release
@@ -287,7 +312,8 @@ cargo build --release
 3. `.github/workflows/release.yml` builds and attaches every download:
    `clippy_amd64.deb`, `clippy_arm64.deb`, `Clippy-x86_64.AppImage`,
    `Clippy-aarch64.AppImage`, `Clippy-macos.dmg`, the bare binaries
-   (`clippy-linux-*.tar.gz`, `clippy-macos-universal.tar.gz`) and `SHA256SUMS.txt`.
+   (`clippy-linux-*.tar.gz`, `clippy-macos-universal.tar.gz`), the Windows
+   installer `Clippy-Setup.exe` and single-file `clippy-windows-x86_64.exe`, and `SHA256SUMS.txt`.
    Installed copies see the new version on their next check.
 
 The update check and the download links need public releases. While this

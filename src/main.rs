@@ -1,4 +1,8 @@
-//! Clippy – a tiny, fast clipboard history for Linux and macOS.
+//! Clippy – a tiny, fast clipboard history for Linux, macOS and Windows.
+
+// Windows: a GUI program (no console window from the Start menu or a hotkey);
+// CLI commands attach to the terminal they were started from.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod brand;
 mod config;
@@ -11,6 +15,7 @@ mod ipc;
 mod paste;
 mod sound;
 mod store;
+mod sys;
 mod update;
 mod ui;
 mod watch;
@@ -52,8 +57,11 @@ fn main() {
     START.get_or_init(std::time::Instant::now);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(String::as_str).unwrap_or("show");
+    if !matches!(cmd, "show" | "pick" | "wheel" | "daemon") {
+        sys::attach_console();
+    }
     // Packaged installs (.deb, AppImage, macOS app) set themselves up on first launch.
-    if matches!(cmd, "show" | "pick") || (cmd == "daemon" && cfg!(target_os = "linux")) {
+    if matches!(cmd, "show" | "pick") || (cmd == "daemon" && !cfg!(target_os = "macos")) {
         install::first_run_setup();
     }
     let res: Result<(), Box<dyn std::error::Error>> = match cmd {
@@ -228,13 +236,7 @@ pub fn ensure_daemon() {
         Ok(f) => cmd.stderr(f),
         Err(_) => cmd.stderr(std::process::Stdio::null()),
     };
-    unsafe {
-        use std::os::unix::process::CommandExt;
-        cmd.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
+    sys::detach(&mut cmd);
     if cmd.spawn().is_err() {
         return;
     }

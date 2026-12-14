@@ -5,6 +5,8 @@
 //!   which mirror the Wayland clipboard into the X11 CLIPBOARD selection.
 //! * macOS: polls `NSPasteboard.changeCount` (an integer read; this is how
 //!   every macOS clipboard manager works – there is no change notification).
+//! * Windows: polls `GetClipboardSequenceNumber` (also a plain integer read,
+//!   no clipboard access until something actually changed).
 
 /// Facts about the clipboard's current offer, gathered before reading it.
 #[derive(Default, Debug)]
@@ -20,7 +22,7 @@ pub enum Event {
     /// Clipboard content changed – read it.
     Changed(Offer),
     /// The owning app went away and the clipboard is now empty.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Lost,
 }
 
@@ -28,6 +30,56 @@ pub enum Event {
 pub use linux::watch;
 #[cfg(target_os = "macos")]
 pub use macos::watch;
+#[cfg(windows)]
+pub use windows::watch;
+
+#[cfg(windows)]
+mod windows {
+    use super::{Event, Offer};
+    use std::time::Duration;
+    use windows_sys::Win32::System::DataExchange::{
+        GetClipboardSequenceNumber, IsClipboardFormatAvailable, RegisterClipboardFormatW,
+    };
+
+    fn format(name: &str) -> u32 {
+        let w: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        unsafe { RegisterClipboardFormatW(w.as_ptr()) }
+    }
+
+    pub fn watch(mut on_event: impl FnMut(Event)) -> Result<(), Box<dyn std::error::Error>> {
+        const CF_UNICODETEXT: u32 = 13;
+        const CF_TEXT: u32 = 1;
+        const CF_DIB: u32 = 8;
+        const CF_DIBV5: u32 = 17;
+        const CF_HDROP: u32 = 15;
+        // Password managers mark secrets with these (KeePass, 1Password, Bitwarden…).
+        let secret = [
+            format("ExcludeClipboardContentFromMonitorProcessing"),
+            format("Clipboard Viewer Ignore"),
+        ];
+        let png = format("PNG");
+        let has = |f: u32| f != 0 && unsafe { IsClipboardFormatAvailable(f) } != 0;
+        let mut last = u32::MAX;
+        loop {
+            let seq = unsafe { GetClipboardSequenceNumber() };
+            if seq != last {
+                // let the copying app finish writing all its formats
+                std::thread::sleep(Duration::from_millis(40));
+                let offer = Offer {
+                    secret: secret.iter().any(|&f| has(f)),
+                    has_text: has(CF_UNICODETEXT) || has(CF_TEXT),
+                    has_image: has(CF_DIB) || has(CF_DIBV5) || has(png),
+                    has_files: has(CF_HDROP),
+                };
+                if offer.has_text || offer.has_image || offer.has_files {
+                    on_event(Event::Changed(offer));
+                }
+                last = unsafe { GetClipboardSequenceNumber() };
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+}
 
 #[cfg(target_os = "linux")]
 mod linux {

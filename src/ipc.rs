@@ -1,8 +1,8 @@
-//! Line-delimited JSON over a Unix socket: one request, one response.
+//! Line-delimited JSON over a local socket: one request, one response.
 
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
+use crate::sys::UnixStream;
 use std::time::Duration;
 
 use crate::config;

@@ -36,11 +36,25 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            hotkey: if cfg!(target_os = "macos") { "cmd+shift+v" } else { "super+shift+v" }.into(),
+            hotkey: if cfg!(target_os = "macos") {
+                "cmd+shift+v"
+            } else if cfg!(windows) {
+                "ctrl+alt+v" // Win+V/Win+Shift+V belong to Windows itself
+            } else {
+                "super+shift+v"
+            }
+            .into(),
             wheel_hotkey: "alt+backquote".into(),
             max_items: 300,
             auto_paste: true,
-            paste_keys: if cfg!(target_os = "macos") { "cmd+v" } else { "shift+insert" }.into(),
+            paste_keys: if cfg!(target_os = "macos") {
+                "cmd+v"
+            } else if cfg!(windows) {
+                "ctrl+v"
+            } else {
+                "shift+insert"
+            }
+            .into(),
             paste_delay_ms: 120,
             max_text_bytes: 2 * 1024 * 1024,
             images: true,
@@ -86,7 +100,6 @@ impl Config {
     }
 
     /// Human name for the "paste all" separator, for hints and previews.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn bulk_separator_name(&self) -> String {
         match self.bulk_separator().as_str() {
             "\n" => "new line".into(),
@@ -142,7 +155,15 @@ impl Config {
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"))
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+/// A per-user Windows folder (%APPDATA% / %LOCALAPPDATA%).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn win_dir(var: &str) -> PathBuf {
+    std::env::var_os(var).filter(|p| !p.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join("AppData").join("Local"))
 }
 
 fn xdg(var: &str, fallback: &str) -> PathBuf {
@@ -153,7 +174,9 @@ fn xdg(var: &str, fallback: &str) -> PathBuf {
 }
 
 pub fn config_dir() -> PathBuf {
-    if cfg!(target_os = "macos") {
+    if cfg!(windows) {
+        win_dir("APPDATA").join("Clippy")
+    } else if cfg!(target_os = "macos") {
         home().join("Library/Application Support/Clippy")
     } else {
         xdg("XDG_CONFIG_HOME", ".config").join("clippy")
@@ -165,7 +188,9 @@ pub fn config_file() -> PathBuf {
 }
 
 pub fn data_dir() -> PathBuf {
-    if cfg!(target_os = "macos") {
+    if cfg!(windows) {
+        win_dir("LOCALAPPDATA").join("Clippy")
+    } else if cfg!(target_os = "macos") {
         home().join("Library/Application Support/Clippy")
     } else {
         xdg("XDG_DATA_HOME", ".local/share").join("clippy")
@@ -183,19 +208,22 @@ pub fn files_dir() -> PathBuf {
         if let Some(p) = std::env::var_os("CLIPPY_FILES_DIR").filter(|p| !p.is_empty()) {
             return PathBuf::from(p);
         }
+        // Windows: %TEMP% is already per-user and private.
+        #[cfg(windows)]
+        return std::env::temp_dir().join("Clippy");
         // SAFETY: getuid has no preconditions.
-        let uid = unsafe { libc::getuid() };
-        let dir = std::env::temp_dir().join(format!("clippy-{uid}"));
-        if owned_private_dir(&dir, uid) {
-            dir
-        } else {
-            runtime_dir().join("clippy-files")
+        #[cfg(unix)]
+        {
+            let uid = unsafe { libc::getuid() };
+            let dir = std::env::temp_dir().join(format!("clippy-{uid}"));
+            if owned_private_dir(&dir, uid) { dir } else { runtime_dir().join("clippy-files") }
         }
     })
     .clone()
 }
 
 /// True if `dir` is (or was just made) a real directory owned by `uid`,
+#[cfg(unix)]
 /// not a symlink or someone else's folder planted in /tmp.
 fn owned_private_dir(dir: &std::path::Path, uid: u32) -> bool {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
@@ -226,6 +254,14 @@ pub fn legacy_files_dirs() -> [(PathBuf, PathBuf); 2] {
     [(data_dir().join("images"), images_dir()), (data_dir().join("texts"), texts_dir())]
 }
 
+#[cfg(windows)]
+fn runtime_dir() -> PathBuf {
+    let dir = data_dir().join("run");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+#[cfg(unix)]
 fn runtime_dir() -> PathBuf {
     if let Some(p) = std::env::var_os("XDG_RUNTIME_DIR").filter(|p| !p.is_empty()) {
         return PathBuf::from(p);
@@ -241,7 +277,6 @@ fn runtime_dir() -> PathBuf {
     dir
 }
 
-#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn runtime_path(name: &str) -> PathBuf {
     runtime_dir().join(name)
 }
@@ -260,9 +295,7 @@ pub fn log_path() -> PathBuf {
 
 /// Create a private (0700) directory.
 pub fn ensure_private_dir(p: &std::path::Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::create_dir_all(p);
-    let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700));
+    crate::sys::private_dir(p);
 }
 
 /// `\n` → new line, `\t` → tab, `\r` → carriage return, `\s` → space,

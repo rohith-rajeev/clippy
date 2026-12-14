@@ -8,16 +8,11 @@
 //! window (XWayland on Wayland desktops, which also lets it sit under the
 //! cursor and catch the scroll wheel).
 
-#[cfg(not(target_os = "linux"))]
-pub fn run() -> Result<(), Box<dyn std::error::Error>> {
-    Err("the clip wheel isn't available on this platform yet".into())
-}
+pub use imp::run;
 
-#[cfg(target_os = "linux")]
-pub use linux::run;
-
-#[cfg(target_os = "linux")]
-mod linux {
+/// Shared by every platform: the clips, layout, drawing and the CPU
+/// rasteriser. Only the window and its input differ (`x11`, `native`).
+mod imp {
     use eframe::egui::{
         self, epaint::{ClippedPrimitive, Mesh, PathShape, Primitive}, Align2, Color32, FontId, Pos2, Rect,
         Shape, Stroke, TextureId, Vec2,
@@ -25,14 +20,6 @@ mod linux {
     use std::collections::HashMap;
     use std::f32::consts::{FRAC_PI_2, TAU};
     use std::time::{Duration, Instant};
-    use x11rb::connection::{Connection, RequestConnection as _};
-    use x11rb::protocol::xproto::{
-        self, AtomEnum, ColormapAlloc, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask, ImageFormat,
-        PropMode, VisualClass, WindowClass,
-    };
-    use x11rb::protocol::Event;
-    use x11rb::rust_connection::RustConnection;
-    use x11rb::wrapper::ConnectionExt as _;
 
     use crate::brand::{self, color};
     use crate::config::{self, Config};
@@ -351,9 +338,11 @@ mod linux {
         fn draw(&mut self, ui: &mut egui::Ui) {
             let ctx = ui.ctx().clone();
             if self.logo.is_none() {
+                // drawn at the screen's real resolution (crisp on 2x screens)
+                let px = (48.0 * ctx.pixels_per_point()).round() as u32;
                 self.logo = Some(ctx.load_texture(
                     "logo",
-                    egui::ColorImage::from_rgba_unmultiplied([48, 48], &brand::logo_rgba(48)),
+                    egui::ColorImage::from_rgba_unmultiplied([px as usize, px as usize], &brand::logo_rgba(px)),
                     egui::TextureOptions::LINEAR,
                 ));
             }
@@ -872,11 +861,18 @@ mod linux {
         /// Premultiplied RGBA, 0..1.
         buf: Vec<[f32; 4]>,
         textures: HashMap<TextureId, Texture>,
+        /// Device pixels per egui point (HiDPI screens: 1.25, 1.5, 2…).
+        scale: f32,
     }
 
     impl Raster {
+        /// A canvas of `w`×`h` device pixels.
+        #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
         fn new(w: usize, h: usize) -> Self {
-            Self { w, h, buf: vec![[0.0; 4]; w * h], textures: HashMap::new() }
+            Self::scaled(w, h, 1.0)
+        }
+        fn scaled(w: usize, h: usize, scale: f32) -> Self {
+            Self { w, h, buf: vec![[0.0; 4]; w * h], textures: HashMap::new(), scale }
         }
 
         fn apply_textures(&mut self, delta: &egui::TexturesDelta) {
@@ -918,7 +914,9 @@ mod linux {
         fn draw(&mut self, prims: &[ClippedPrimitive]) {
             for cp in prims {
                 let Primitive::Mesh(mesh) = &cp.primitive else { continue };
-                let clip = cp.clip_rect.intersect(Rect::from_min_size(Pos2::ZERO, Vec2::new(self.w as f32, self.h as f32)));
+                let s = self.scale;
+                let clip = Rect::from_min_max(Pos2::new(cp.clip_rect.min.x * s, cp.clip_rect.min.y * s), Pos2::new(cp.clip_rect.max.x * s, cp.clip_rect.max.y * s))
+                    .intersect(Rect::from_min_size(Pos2::ZERO, Vec2::new(self.w as f32, self.h as f32)));
                 if clip.is_negative() {
                     continue;
                 }
@@ -932,7 +930,8 @@ mod linux {
         }
 
         fn triangle(&mut self, v: [&egui::epaint::Vertex; 3], tex: Option<&Texture>, clip: Rect) {
-            let (p0, p1, p2) = (v[0].pos, v[1].pos, v[2].pos);
+            let s = self.scale;
+            let (p0, p1, p2) = (v[0].pos * s, v[1].pos * s, v[2].pos * s);
             let area = (p1.x - p0.x) * (p2.y - p0.y) - (p2.x - p0.x) * (p1.y - p0.y);
             if area.abs() < 1e-6 {
                 return;
@@ -991,6 +990,25 @@ mod linux {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    pub use x11::run;
+    #[cfg(not(target_os = "linux"))]
+    pub use native::run;
+
+    #[cfg(not(target_os = "linux"))]
+    mod native;
+
+    #[cfg(target_os = "linux")]
+    mod x11 {
+    use super::*;
+    use x11rb::connection::{Connection, RequestConnection as _};
+    use x11rb::protocol::xproto::{
+        self, AtomEnum, ColormapAlloc, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask, ImageFormat,
+        PropMode, VisualClass, WindowClass,
+    };
+    use x11rb::protocol::Event;
+    use x11rb::rust_connection::RustConnection;
+    use x11rb::wrapper::ConnectionExt as _;
     // ------------------------------------------------------------- X11 glue
 
     struct Win {
@@ -1616,5 +1634,6 @@ mod linux {
             None => {}
         }
         Ok(())
+    }
     }
 }

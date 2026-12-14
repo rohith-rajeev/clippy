@@ -4,6 +4,7 @@
 //! * Linux/Wayland session: a virtual keyboard through /dev/uinput. Works on
 //!   every compositor; needs write access to /dev/uinput (see README).
 //! * macOS: CGEvent (needs the Accessibility permission).
+//! * Windows: SendInput (no permission needed).
 
 /// Parse `ctrl+shift+v`-style key combos into (modifiers, key) names.
 fn parse(keys: &str) -> (Vec<String>, String) {
@@ -16,6 +17,73 @@ fn parse(keys: &str) -> (Vec<String>, String) {
 pub use linux::Paster;
 #[cfg(target_os = "macos")]
 pub use macos::Paster;
+#[cfg(windows)]
+pub use windows::Paster;
+
+#[cfg(windows)]
+mod windows {
+    use super::parse;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VIRTUAL_KEY,
+    };
+
+    fn vk(name: &str) -> Option<VIRTUAL_KEY> {
+        Some(match name {
+            "shift" => 0x10,
+            "ctrl" | "control" => 0x11,
+            "alt" => 0x12,
+            "super" | "meta" | "cmd" | "win" => 0x5B,
+            "insert" | "ins" => 0x2D,
+            "v" => 0x56,
+            _ => return None,
+        })
+    }
+
+    pub struct Paster {
+        dry: bool,
+    }
+
+    impl Paster {
+        pub fn new() -> Self {
+            Paster { dry: std::env::var_os("CLIPPY_DRY_PASTE").is_some() }
+        }
+
+        pub fn describe(&self) -> String {
+            if self.dry { "disabled: dry run".into() } else { "SendInput".into() }
+        }
+
+        pub fn paste(&mut self, keys: &str) {
+            if self.dry {
+                eprintln!("clippy: [dry run] paste {keys}");
+                return;
+            }
+            let (mods, key) = parse(keys);
+            let mut seq: Vec<VIRTUAL_KEY> = mods.iter().filter_map(|m| vk(m)).collect();
+            let Some(k) = vk(&key) else {
+                eprintln!("clippy: unsupported paste key '{key}'");
+                return;
+            };
+            seq.push(k);
+            let ev = |k: VIRTUAL_KEY, up: bool| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: k,
+                        wScan: 0,
+                        // Insert and Win are "extended" keys
+                        dwFlags: if up { KEYEVENTF_KEYUP } else { 0 } | if matches!(k, 0x2D | 0x5B) { KEYEVENTF_EXTENDEDKEY } else { 0 },
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            };
+            let inputs: Vec<INPUT> = seq.iter().map(|&k| ev(k, false)).chain(seq.iter().rev().map(|&k| ev(k, true))).collect();
+            unsafe {
+                SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+            }
+        }
+    }
+}
 
 #[cfg(target_os = "linux")]
 mod linux {

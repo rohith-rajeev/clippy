@@ -1,8 +1,8 @@
 [package]
 name = "clippy"
-version = "1.0.4"
+version = "1.1.0"
 edition = "2024"
-description = "Clippy – a tiny, fast clipboard history for Linux and macOS"
+description = "Clippy – a tiny, fast clipboard history for Linux, macOS and Windows"
 repository = "https://github.com/rohith-rajeev/clippy"
 readme = "README.md"
 license = "MIT"
@@ -15,17 +15,33 @@ eframe = { version = "0.38.0", default-features = false, features = ["glow", "wa
 epaint = { version = "0.38.0", default-features = false, features = ["color_fonts"] }
 global-hotkey = "0.11.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
-libc = "0.2.191"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
+[target.'cfg(windows)'.dependencies]
+# the picker falls back to Direct3D where OpenGL 2 is missing
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "wgpu", "default_fonts"] }
+uds_windows = "1.1"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_LibraryLoader",
+    "Win32_System_Threading", "Win32_System_Console", "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_Media_Audio", "Win32_Media_Multimedia",
+    "Win32_UI_Shell", "Win32_System_Ole", "Win32_System_Com", "Win32_Security", "Win32_System_Memory",
+] }
+
+[build-dependencies]
+winresource = "0.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = { version = "0.13", features = ["xfixes", "xtest", "randr"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard", "NSApplication", "NSResponder", "NSRunningApplication"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSArray", "NSDictionary", "NSValue"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard", "NSApplication", "NSResponder", "NSRunningApplication", "NSWindow", "NSView", "NSEvent", "NSScreen", "NSColor", "NSGraphics", "NSWorkspace"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSArray", "NSDictionary", "NSValue", "NSDate", "NSRunLoop", "NSGeometry", "NSObjCRuntime"] }
 winit = { version = "0.30", default-features = false }
 
 [profile.release]

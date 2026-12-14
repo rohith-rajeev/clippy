@@ -7,6 +7,7 @@ use std::process::Command;
 use crate::brand;
 use crate::config::{self, Config};
 
+#[cfg(unix)]
 fn home() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
 }
@@ -16,7 +17,7 @@ fn exe() -> String {
 }
 
 /// `exe()` quoted for a desktop entry's Exec= line when it has spaces.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn exec_path() -> String {
     let e = exe();
     if e.contains(' ') { format!("\"{e}\"") } else { e }
@@ -27,7 +28,8 @@ fn exec_path() -> String {
 /// (an AppImage dragged elsewhere). Source builds use `clippy install`.
 pub fn first_run_setup() {
     use crate::update::Channel;
-    if matches!(crate::update::channel(), Channel::Source | Channel::Binary(_)) {
+    // (Windows: the installer and the portable .exe both set up on first run)
+    if matches!(crate::update::channel(), Channel::Source) || (matches!(crate::update::channel(), Channel::Binary(_)) && !cfg!(windows)) {
         return;
     }
     let marker = config::data_dir().join("setup-done");
@@ -47,6 +49,9 @@ pub fn install() -> Result<(), Box<dyn std::error::Error>> {
     let cfg = Config::load();
     println!("Installing {} …", brand::NAME);
     platform_install(&cfg)?;
+    // a packaged first launch won't need to repeat this
+    config::ensure_private_dir(&config::data_dir());
+    let _ = std::fs::write(config::data_dir().join("setup-done"), exe());
     if !crate::ipc::daemon_running() {
         crate::ensure_daemon();
     }
@@ -386,7 +391,8 @@ fn platform_install(cfg: &Config) -> Result<(), Box<dyn std::error::Error>> {
     Command::new("launchctl").args(["load", "-w", &plist_path().display().to_string()]).status()?;
     std::thread::sleep(std::time::Duration::from_millis(400));
     println!("  • starts automatically at login (launchd)");
-    println!("  • hotkey {}", cfg.hotkey);
+    println!("  • hotkey {}", crate::hotkey::display(&cfg.hotkey));
+    println!("  • clip wheel {}", crate::hotkey::display(&cfg.wheel_hotkey));
     if cfg.auto_paste {
         println!(
             "  • auto-paste: allow Clippy in System Settings → Privacy & Security → Accessibility\n    \
@@ -401,6 +407,60 @@ fn platform_install(cfg: &Config) -> Result<(), Box<dyn std::error::Error>> {
 fn platform_uninstall() -> Result<(), Box<dyn std::error::Error>> {
     let _ = Command::new("launchctl").args(["unload", "-w", &plist_path().display().to_string()]).output();
     let _ = std::fs::remove_file(plist_path());
+    Ok(())
+}
+
+// ------------------------------------------------------------------ Windows
+
+#[cfg(windows)]
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+
+#[cfg(windows)]
+fn start_menu_link() -> PathBuf {
+    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(r"Microsoft\Windows\Start Menu\Programs\Clippy.lnk")
+}
+
+#[cfg(windows)]
+fn platform_install(cfg: &Config) -> Result<(), Box<dyn std::error::Error>> {
+    let q = |s: &str| s.replace('\'', "''"); // PowerShell single-quoted string
+    // start at login
+    let run = format!("\"{}\" daemon", exe());
+    let ok = crate::sys::quiet(&mut Command::new("reg"))
+        .args(["add", RUN_KEY, "/v", brand::NAME, "/t", "REG_SZ", "/d", &run, "/f"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if ok {
+        println!("  • starts automatically at login");
+    }
+    // Start menu entry (opens the picker), with the icon built into clippy.exe
+    let link = start_menu_link();
+    let ps = format!(
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.TargetPath='{}'; $s.Arguments='show'; \
+         $s.Description='Clippy – clipboard history'; $s.IconLocation='{},0'; $s.Save()",
+        q(&link.display().to_string()),
+        q(&exe()),
+        q(&exe())
+    );
+    let ok = crate::sys::quiet(&mut Command::new("powershell"))
+        .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if ok {
+        println!("  • Start menu: Clippy");
+    }
+    println!("  • hotkey {}", crate::hotkey::display(&cfg.hotkey));
+    println!("  • clip wheel {}", crate::hotkey::display(&cfg.wheel_hotkey));
+    // pick up a new hotkey / binary
+    let _ = crate::ipc::request(&crate::ipc::Request::Quit);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    Ok(())
+}
+
+#[cfg(windows)]
+fn platform_uninstall() -> Result<(), Box<dyn std::error::Error>> {
+    let _ = crate::sys::quiet(&mut Command::new("reg")).args(["delete", RUN_KEY, "/v", brand::NAME, "/f"]).output();
+    let _ = std::fs::remove_file(start_menu_link());
+    let _ = std::fs::remove_file(config::data_dir().join("setup-done"));
     Ok(())
 }
 

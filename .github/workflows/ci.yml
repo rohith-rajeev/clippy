@@ -2,7 +2,6 @@ name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
 
 env:
@@ -18,11 +17,153 @@ jobs:
       - run: cargo test --release
       - run: sh -n install.sh && bash -n packaging/build-appimage.sh && bash -n packaging/build-macos.sh
 
+  # Builds, tests, then really uses Clippy on the runner's desktop: copy text
+  # and a file, check they are recorded and can be put back, and render the
+  # clip wheel to a picture (uploaded with the logs).
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release
+      - run: cargo build --release
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $t = $env:RUNNER_TEMP
+          $env:APPDATA = "$t\appdata"; $env:LOCALAPPDATA = "$t\local"
+          New-Item -ItemType Directory -Force "$env:APPDATA\Clippy", "$env:LOCALAPPDATA", "$t\out" | Out-Null
+          Set-Content "$env:APPDATA\Clippy\config" "check_updates = false`nwheel_sound = false`nauto_paste = false"
+          $exe = "$PWD\target\release\clippy.exe"
+          & $exe version | Out-String | Write-Host
+          $d = Start-Process $exe -ArgumentList daemon -PassThru -RedirectStandardError "$t\out\daemon.log"
+          Start-Sleep 2
+          Set-Clipboard -Value "hello from the windows runner"
+          Start-Sleep 2
+          $f = New-Item -Force "$t\report.txt" -Value "x"
+          # (PowerShell 7 can't copy files; Windows PowerShell can)
+          powershell.exe -NoProfile -Command "Set-Clipboard -Path '$($f.FullName)'"
+          Start-Sleep 2
+          Set-Clipboard -Value "third clip"
+          Start-Sleep 2
+          $list = & $exe list | Out-String
+          Write-Host $list
+          if ($list -notmatch "hello from the windows runner") { throw "text copy was not recorded" }
+          if ($list -notmatch "\[file\].*report\.txt") { throw "file copy was not recorded" }
+          & $exe copy 3 | Out-String | Write-Host
+          Start-Sleep 1
+          $cb = Get-Clipboard -Raw
+          if ($cb -ne "hello from the windows runner") { throw "copy back failed: '$cb'" }
+          # the clip wheel, rendered for real in its window, saved as a picture
+          $env:CLIPPY_WHEEL_DUMP = "$t\out\wheel-windows.png"
+          $w = Start-Process $exe -ArgumentList wheel -PassThru -RedirectStandardError "$t\out\wheel.log"
+          if (-not $w.WaitForExit(20000)) { $w.Kill(); throw "the wheel did not finish" }
+          Remove-Item Env:CLIPPY_WHEEL_DUMP
+          if (-not (Test-Path "$t\out\wheel-windows.png")) { throw "the wheel rendered nothing" }
+      - name: Screenshots (wheel and picker on the desktop)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $t = $env:RUNNER_TEMP
+          $env:APPDATA = "$t\appdata"; $env:LOCALAPPDATA = "$t\local"
+          $exe = "$PWD\target\release\clippy.exe"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("$t\out\$name.png"); $g.Dispose(); $bmp.Dispose()
+          }
+          # a clear desktop behind the wheel (the job's console otherwise)
+          (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
+          [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point 500, 400
+          $env:CLIPPY_DEBUG = "1"
+          $w = Start-Process $exe -ArgumentList wheel -PassThru -RedirectStandardError "$t\out\wheel-live.log"
+          Start-Sleep 2; Shot "screen-wheel-windows"
+          if (-not $w.HasExited) { $w.Kill() }
+          $p = Start-Process $exe -ArgumentList show -PassThru -RedirectStandardError "$t\out\picker.log"
+          Start-Sleep 6; Shot "screen-picker-windows"
+          # no OpenGL 2 on this VM: the picker should have switched to Direct3D
+          Get-Process clippy -ErrorAction SilentlyContinue | Format-Table Id, StartTime, MainWindowTitle | Out-String | Out-File "$t\out\processes.txt"
+          Get-Process clippy -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq "Clippy" } | Stop-Process
+          # as on a 200% screen
+          $env:CLIPPY_WHEEL_DUMP = "$t\out\wheel-windows-2x.png"; $env:CLIPPY_DEBUG_SCALE = "2"
+          $w = Start-Process $exe -ArgumentList wheel -PassThru
+          if (-not $w.WaitForExit(20000)) { $w.Kill() }
+          Remove-Item Env:CLIPPY_WHEEL_DUMP, Env:CLIPPY_DEBUG_SCALE
+          & $exe stop | Out-String
+      - name: End to end (real hotkeys, wheel and picker paste into a text box)
+        shell: pwsh
+        run: |
+          $t = $env:RUNNER_TEMP
+          $env:APPDATA = "$t\appdata"; $env:LOCALAPPDATA = "$t\local"
+          $exe = "$PWD\target\release\clippy.exe"
+          Set-Content "$env:APPDATA\Clippy\config" "check_updates = false`nwheel_sound = false`nauto_paste = true"
+          Start-Process $exe -ArgumentList daemon -RedirectStandardError "$t\out\daemon-e2e.log"
+          Start-Sleep 2
+          ./.github/scripts/e2e-windows.ps1 -Exe $exe -Out "$t\out"
+          & $exe stop | Out-String
+      - name: Installer
+        shell: pwsh
+        run: |
+          $env:CLIPPY_VERSION = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Q packaging\windows\clippy.iss
+          Get-Item dist\Clippy-Setup.exe
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-windows
+          path: |
+            ${{ runner.temp }}/out
+            dist/Clippy-Setup.exe
+
   macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release
       - run: cargo test --release
+      - run: cargo build --release
+      - name: Smoke test
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"
+          export HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME/Library/Application Support/Clippy"
+          printf 'check_updates = false\nwheel_sound = false\nauto_paste = false\n' > "$HOME/Library/Application Support/Clippy/config"
+          c=./target/release/clippy
+          $c version
+          $c daemon 2>"$out/daemon.log" &
+          sleep 2
+          printf 'hello from the mac runner' | pbcopy
+          sleep 2
+          printf 'second clip' | pbcopy
+          sleep 2
+          $c list | tee "$out/list.txt"
+          grep -q "hello from the mac runner" "$out/list.txt"
+          $c copy 2
+          sleep 1
+          [ "$(pbpaste)" = "hello from the mac runner" ]
+          CLIPPY_WHEEL_DUMP="$out/wheel-macos.png" perl -e 'alarm 20; exec @ARGV' $c wheel 2>"$out/wheel.log"
+          test -s "$out/wheel-macos.png"
+          CLIPPY_DEBUG_SCALE=2 CLIPPY_WHEEL_DUMP="$out/wheel-macos-2x.png" perl -e 'alarm 20; exec @ARGV' $c wheel
+      - name: Screenshots (wheel and picker on the desktop)
+        continue-on-error: true
+        run: |
+          out="$RUNNER_TEMP/out"; export HOME="$RUNNER_TEMP/home"; c=./target/release/clippy
+          CLIPPY_DEBUG=1 $c wheel 2>"$out/wheel-live.log" & w=$!
+          sleep 2; screencapture -x "$out/screen-wheel-macos.png"; kill $w 2>/dev/null || true
+          $c show 2>"$out/picker.log" & p=$!
+          sleep 4; screencapture -x "$out/screen-picker-macos.png"; kill $p 2>/dev/null || echo "picker had exited" >> "$out/picker.log"
+          $c stop
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-macos
+          path: ${{ runner.temp }}/out

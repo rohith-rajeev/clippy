@@ -2,11 +2,14 @@
 //! change (pitch rises around the wheel on a pentatonic scale, so you can hear
 //! where you are), and a gentle two-note chirp when a clip is pasted.
 //!
-//! Samples are synthesised here and streamed to the system's audio player
-//! (`pw-cat`, `pacat` or `aplay`) on a background thread, so sound can never
-//! slow down or block the wheel.
+//! Samples are synthesised here and played on a background thread, so sound
+//! can never slow down or block the wheel: streamed to the system's audio
+//! player on Linux (`pw-cat`, `pacat` or `aplay`), played from memory with
+//! `PlaySound` on Windows, and with `afplay` on macOS.
 
+#[cfg(target_os = "linux")]
 use std::io::Write;
+#[cfg(unix)]
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
@@ -19,10 +22,8 @@ pub enum Cue {
     /// Selection moved to slice `index` (0-based) of `count`.
     Tick(usize, usize),
     /// A clip was chosen.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Confirm,
     /// A clip was deleted: a soft falling "pop".
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Delete,
 }
 
@@ -62,6 +63,98 @@ impl Sound {
     }
 }
 
+/// A mono 16-bit WAV file of `samples`.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn wav(samples: &[f32]) -> Vec<u8> {
+    let data = to_bytes(samples);
+    let mut w = Vec::with_capacity(44 + data.len());
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    w.extend_from_slice(&1u16.to_le_bytes()); // mono
+    w.extend_from_slice(&RATE.to_le_bytes());
+    w.extend_from_slice(&(RATE * 2).to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    w.extend_from_slice(&data);
+    w
+}
+
+/// The latest cue wins (scrolling fast); `None` when told to stop.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn next_cue(rx: &Receiver<Option<Cue>>) -> Option<(Cue, bool)> {
+    let mut cue = rx.recv().ok()??;
+    let mut quit = false;
+    while let Ok(next) = rx.try_recv() {
+        match next {
+            Some(c) => cue = c,
+            None => quit = true,
+        }
+    }
+    Some((cue, quit))
+}
+
+#[cfg(windows)]
+fn player(rx: Receiver<Option<Cue>>) {
+    use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+    // the sound being played must stay in memory until the next one replaces it
+    let mut playing: Option<(Vec<u8>, std::time::Instant, Duration)> = None;
+    while let Some((cue, quit)) = next_cue(&rx) {
+        let samples = synth(cue);
+        let len = Duration::from_secs_f32(samples.len() as f32 / RATE as f32);
+        let w = wav(&samples);
+        unsafe { PlaySoundW(w.as_ptr() as *const u16, std::ptr::null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT) };
+        playing = Some((w, std::time::Instant::now(), len));
+        if quit {
+            break;
+        }
+    }
+    // let the last cue finish before its memory goes
+    if let Some((_w, at, len)) = &playing {
+        if let Some(left) = len.checked_sub(at.elapsed()) {
+            std::thread::sleep(left.min(Duration::from_millis(400)));
+        }
+    }
+    unsafe { PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0) };
+    drop(playing);
+}
+
+#[cfg(target_os = "macos")]
+fn player(rx: Receiver<Option<Cue>>) {
+    let dir = std::env::temp_dir();
+    let mut child: Option<Child> = None;
+    let mut n = 0u32;
+    while let Some((cue, quit)) = next_cue(&rx) {
+        n += 1;
+        let file = dir.join(format!("clippy-cue-{}-{n}.wav", std::process::id()));
+        if std::fs::write(&file, wav(&synth(cue))).is_err() {
+            break;
+        }
+        if let Some(mut c) = child.take() {
+            let _ = c.kill(); // only the latest tick matters
+            let _ = c.wait();
+        }
+        child = Command::new("afplay").arg(&file).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok();
+        // afplay has opened it once it is running; the name can go
+        let f = file.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            let _ = std::fs::remove_file(f);
+        });
+        if quit {
+            break;
+        }
+    }
+    if let Some(mut c) = child {
+        let _ = c.wait(); // the last cue plays out (it is short)
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn spawn_player() -> Option<Child> {
     let rate = RATE.to_string();
     let candidates: [(&str, Vec<String>); 3] = [
@@ -95,6 +188,7 @@ fn spawn_player() -> Option<Child> {
     None
 }
 
+#[cfg(target_os = "linux")]
 fn player(rx: Receiver<Option<Cue>>) {
     let Some(mut child) = spawn_player() else { return };
     let Some(mut stdin) = child.stdin.take() else { return };

@@ -12,7 +12,7 @@ use eframe::egui::{
     Sense, Stroke, StrokeKind, TextFormat, TextureHandle, TextureOptions, Vec2,
 };
 use std::io::Read;
-use std::os::unix::net::{UnixListener, UnixStream};
+use crate::sys::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -42,8 +42,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     if UnixStream::connect(&psock).is_ok() {
         return Ok(());
     }
-    let _ = std::fs::remove_file(&psock);
-    let listener = UnixListener::bind(&psock).ok();
+    let listener = crate::sys::bind_private(&psock).ok();
 
     crate::ensure_daemon();
     let entries = match ipc::request(&Request::List { preview_bytes: Some(PREVIEW_BYTES) }) {
@@ -83,6 +82,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             .with_icon(icon),
         centered: true,
         persist_window: false,
+        // Windows without OpenGL 2 (VMs, remote desktop, missing GPU
+        // drivers): Direct3D, with Windows' software renderer as a fallback.
+        #[cfg(windows)]
+        renderer: if wgpu_marker().exists() { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow },
         #[cfg(target_os = "macos")]
         event_loop_builder: Some(Box::new(|b| {
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
@@ -135,6 +138,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }),
     );
     let _ = std::fs::remove_file(&psock);
+    #[cfg(windows)]
+    if result.is_err() && !wgpu_marker().exists() {
+        eprintln!("clippy: OpenGL failed ({}) – switching to Direct3D", result.as_ref().err().map(|e| e.to_string()).unwrap_or_default());
+        config::ensure_private_dir(&config::data_dir());
+        let _ = std::fs::write(wgpu_marker(), "wgpu");
+        let _ = std::process::Command::new(crate::self_exe()).arg("show").spawn();
+        return Ok(());
+    }
     if relaunch.load(Ordering::SeqCst) {
         // Pin toggled on Wayland: reopen on the other backend.
         if let Ok(exe) = Ok::<_, ()>(crate::self_exe()) {
@@ -259,10 +270,15 @@ fn start_upgrade(ctx: &egui::Context, state: &Arc<Mutex<UpdateUi>>, r: update::R
     });
 }
 
+/// Present (Windows): OpenGL didn't work here, use Direct3D (wgpu).
+#[cfg(windows)]
+fn wgpu_marker() -> std::path::PathBuf {
+    config::data_dir().join("renderer-wgpu")
+}
+
 /// Open a URL in the default browser.
 fn open_url(url: &str) {
-    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    let _ = std::process::Command::new(opener).arg(url).spawn();
+    crate::sys::open(url);
 }
 
 /// One shortcut editor in the settings panel.
@@ -432,7 +448,13 @@ fn bulk_editor(ui: &mut egui::Ui, bulk: &mut String) {
 /// Modifier chips + key recorder + save button for one shortcut.
 fn shortcut_editor(ui: &mut egui::Ui, st: &mut Editor, which: hotkey::Shortcut) {
     ui.horizontal(|ui| {
-        let names: [&str; 4] = if cfg!(target_os = "macos") { ["⌘ Cmd", "⌃ Ctrl", "⌥ Option", "⇧ Shift"] } else { ["Super", "Ctrl", "Alt", "Shift"] };
+        let names: [&str; 4] = if cfg!(target_os = "macos") {
+            ["⌘ Cmd", "⌃ Ctrl", "⌥ Option", "⇧ Shift"]
+        } else if cfg!(windows) {
+            ["Win", "Ctrl", "Alt", "Shift"]
+        } else {
+            ["Super", "Ctrl", "Alt", "Shift"]
+        };
         for (i, name) in names.iter().enumerate() {
             if chip(ui, name, st.mods[i]).clicked() {
                 st.mods[i] = !st.mods[i];
@@ -907,8 +929,7 @@ impl Picker {
                 shortcut_editor(ui, picker, hotkey::Shortcut::Picker);
             });
             ui.add_space(8.0);
-            // The clip wheel (and its "paste all") is Linux-only so far.
-            if cfg!(target_os = "linux") {
+            {
                 card.show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     section(
@@ -948,16 +969,6 @@ impl Picker {
                         "Middle-click the Clippy logo in the clip wheel to paste every clip on the wheel at once, oldest first, with this between them.",
                     );
                     bulk_editor(ui, bulk);
-                });
-            } else {
-                let _ = (&mut *wheel, &mut *wheel_sound, &mut *bulk);
-                card.show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    section(
-                        ui,
-                        "Clip wheel",
-                        "The clip wheel (a ring of your latest clips at the cursor) is available on Linux for now. macOS support is on the way.",
-                    );
                 });
             }
             ui.add_space(8.0);
