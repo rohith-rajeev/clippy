@@ -721,11 +721,6 @@ mod imp {
         p.line_segment([pt(1.7, -0.5), pt(1.4, 5.5)], Stroke::new(1.2 * k, rib));
     }
 
-    /// The longest prefix of `text` (whole symbols, plus `…` if cut) that fits in `max_w`.
-    /// The widest label (px, at full size) that fits inside slice `mid` (±`half`
-    /// radians) with its centre `at` px from the hub: a box `h` tall, laid
-    /// horizontally – or along the spoke when `radial` – that stays clear of the
-    /// slice's edges, its slot number and its rim.
     /// For each of `n` slices: the room a label has and the distance from the
     /// hub where it gets the most (full-size px). Cached per slice count.
     fn label_places(n: usize, step: f32, gap: f32, h: f32, radial: bool) -> std::sync::Arc<Vec<(f32, f32)>> {
@@ -755,6 +750,10 @@ mod imp {
         v
     }
 
+    /// The widest label (px, at full size) that fits inside slice `mid` (±`half`
+    /// radians) with its centre `at` px from the hub: a box `h` tall, laid
+    /// horizontally – or along the spoke when `radial` – that stays clear of the
+    /// slice's edges, its slot number and its rim.
     fn label_room(mid: f32, half: f32, at: f32, h: f32, radial: bool) -> f32 {
         const PAD: f32 = 4.0;
         let (r_lo, r_hi) = (if radial { R_IN + 24.0 } else { R_IN + 30.0 }, R_OUT - PAD);
@@ -781,6 +780,7 @@ mod imp {
         lo
     }
 
+    /// The longest prefix of `text` (whole symbols, plus `…` if cut) that fits in `max_w`.
     fn fit_label(p: &egui::Painter, text: &str, font: FontId, max_w: f32) -> String {
         let width = |s: &str| p.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x;
         if width(text) <= max_w {

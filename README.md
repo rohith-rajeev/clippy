@@ -27,7 +27,7 @@ you copy and pastes any of it back in a few keystrokes.
 
 ## Install
 
-Current version: **1.1.0**. Every download is on the
+Current version: **1.2.0**. Every download is on the
 [releases page](https://github.com/rohith-rajeev/clippy/releases/latest).
 
 ### Any Linux or Mac: one line
@@ -212,6 +212,7 @@ re-registers the key itself.
 | <kbd>Alt</kbd>+<kbd>1…9</kbd> | paste (pinned window: copy) item N instantly |
 | <kbd>Ctrl</kbd>+<kbd>P</kbd> | star / unstar an item (starred items are never evicted) |
 | <kbd>Ctrl</kbd>+<kbd>D</kbd> | delete item |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> / 🗑 in the header | clear the history: asks first, keeps starred clips (or **Starred too** removes those as well) |
 | <kbd>Tab</kbd> | show starred items only |
 | <kbd>Esc</kbd>, ×, or the hotkey again | close |
 
@@ -223,7 +224,7 @@ Clicking outside Clippy doesn't close it. Drag the header to move the window.
 clippy list -n 20            # "<n>\t<preview>"
 clippy get 3                 # full text of item 3 (images: the PNG path; files: their paths)
 clippy copy 3 | pin 3 | unpin 3 | delete 3   # pin = star
-clippy clear [--all]
+clippy clear [--all]         # starred clips stay unless --all
 clippy status | stop | restart
 clippy version | update
 clippy list | fzf | cut -f1 | xargs clippy get    # fuzzy-pick from a terminal

@@ -17,6 +17,7 @@ pub mod color {
     pub const SURFACE_HI: [u8; 3] = [0x29, 0x24, 0x55];
     pub const TEXT: [u8; 3] = [0xEC, 0xEA, 0xFF];
     pub const MUTED: [u8; 3] = [0x9C, 0x97, 0xC9];
+    pub const CORAL: [u8; 3] = [0xF2, 0x5C, 0x7A]; // deleting
     pub const WHITE: [u8; 3] = [0xFF, 0xFF, 0xFF];
 }
 

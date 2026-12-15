@@ -216,6 +216,8 @@ struct Picker {
     update_banner: bool,
     /// An upgrade was started from that prompt: it shows the progress too.
     banner_upgrading: bool,
+    /// "Clear history?" is waiting for a yes or no.
+    confirm_clear: bool,
 }
 
 #[derive(Clone)]
@@ -380,6 +382,18 @@ fn thumbtack(p: &egui::Painter, c: Pos2, col: Color32) {
     p.line_segment([Pos2::new(x, c.y), Pos2::new(x, c.y + 7.5)], Stroke::new(1.6, col));
 }
 
+/// Trash can icon.
+fn trash_can(p: &egui::Painter, c: Pos2, col: Color32) {
+    let st = Stroke::new(1.8, col);
+    p.line_segment([c + Vec2::new(-6.5, -4.5), c + Vec2::new(6.5, -4.5)], st);
+    p.line_segment([c + Vec2::new(-2.2, -7.0), c + Vec2::new(2.2, -7.0)], st);
+    p.line_segment([c + Vec2::new(-5.0, -4.5), c + Vec2::new(-4.0, 7.0)], st);
+    p.line_segment([c + Vec2::new(5.0, -4.5), c + Vec2::new(4.0, 7.0)], st);
+    p.line_segment([c + Vec2::new(-4.0, 7.0), c + Vec2::new(4.0, 7.0)], st);
+    p.line_segment([c + Vec2::new(-1.6, -1.5), c + Vec2::new(-1.4, 4.0)], Stroke::new(1.3, col));
+    p.line_segment([c + Vec2::new(1.6, -1.5), c + Vec2::new(1.4, 4.0)], Stroke::new(1.3, col));
+}
+
 /// Gear icon.
 fn gear(p: &egui::Painter, c: Pos2, col: Color32) {
     for i in 0..8 {
@@ -520,6 +534,16 @@ fn keycap_button(ui: &mut egui::Ui, label: &str, recording: bool) -> egui::Respo
     resp.on_hover_text("Click, then press the key")
 }
 
+/// A button for something that can't be undone.
+fn danger_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let g = ui.painter().layout_no_wrap(label.to_string(), FontId::proportional(13.0), Color32::WHITE);
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 28.0, 30.0), Sense::click());
+    let fill = if resp.hovered() { rgb(color::CORAL).gamma_multiply(0.85) } else { rgb(color::CORAL) };
+    ui.painter().rect_filled(r, CornerRadius::same(8), fill);
+    ui.painter().galley(Pos2::new(r.left() + 14.0, r.center().y - g.size().y / 2.0), g, Color32::WHITE);
+    resp
+}
+
 fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let g = ui.painter().layout_no_wrap(label.to_string(), FontId::proportional(13.0), Color32::WHITE);
     let (r, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 28.0, 30.0), Sense::click());
@@ -620,6 +644,7 @@ impl Picker {
             })),
             update_banner: true,
             banner_upgrading: false,
+            confirm_clear: false,
         }
         .with_auto_update_check(ctx)
     }
@@ -795,9 +820,100 @@ impl Picker {
         }
     }
 
+    /// Clips "Clear history" would remove: everything but the starred ones.
+    fn clearable(&self) -> usize {
+        self.items.iter().filter(|i| !i.entry.pinned).count()
+    }
+
+    fn ask_clear(&mut self) {
+        if self.clearable() == 0 {
+            if self.items.is_empty() {
+                self.notify("Your history is already empty.");
+            } else {
+                // only starred clips are left: ask about those
+                self.confirm_clear = true;
+            }
+        } else {
+            self.confirm_clear = true;
+        }
+    }
+
+    /// Remove every clip except the starred ones (like `clippy clear`), or
+    /// with `all` the starred ones too.
+    fn clear_history(&mut self, all: bool) {
+        self.confirm_clear = false;
+        let n = if all { self.items.len() } else { self.clearable() };
+        match ipc::request(&Request::Clear { all }) {
+            Ok(r) if r.ok => {
+                self.items.retain(|i| i.entry.pinned && !all);
+                self.refilter();
+                self.sel = 0;
+                self.image_tex = None;
+                let kept = self.items.len();
+                self.notify(match kept {
+                    0 => format!("Cleared {n} clip{}.", if n == 1 { "" } else { "s" }),
+                    _ => format!("Cleared {n} clip{} – {kept} starred kept.", if n == 1 { "" } else { "s" }),
+                });
+            }
+            Ok(r) => self.notify(r.error.unwrap_or_else(|| "Couldn't clear the history.".into())),
+            Err(e) => self.notify(format!("Couldn't clear the history: {e}")),
+        }
+    }
+
+    /// The "Clear history?" question, under the header.
+    fn clear_bar(&mut self, ui: &mut egui::Ui) {
+        if !self.confirm_clear || self.settings.is_some() {
+            return;
+        }
+        let (n, kept) = (self.clearable(), self.items.len() - self.clearable());
+        let text = if n == 0 {
+            format!("Only starred clips are left. Remove {}?", if kept == 1 { "it" } else { "them" })
+        } else {
+            format!("Clear {n} clip{} from your history?{}", if n == 1 { "" } else { "s" }, if kept > 0 { format!(" {kept} starred stay.") } else { String::new() })
+        };
+        egui::Frame::NONE
+            .fill(rgba(color::CORAL, 30))
+            .stroke(Stroke::new(1.0, rgba(color::CORAL, 150)))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(12, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.label(egui::RichText::new(text).size(13.0).color(rgb(color::TEXT)));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if danger_button(ui, if n == 0 { "Remove" } else { "Clear" }).on_hover_text("Enter").clicked() {
+                            self.clear_history(n == 0);
+                        }
+                        if n > 0 && kept > 0 && chip(ui, "Starred too", false).on_hover_text("Also remove the starred clips").clicked() {
+                            self.clear_history(true);
+                        }
+                        if chip(ui, "Cancel", false).on_hover_text("Esc").clicked() {
+                            self.confirm_clear = false;
+                        }
+                    });
+                });
+            });
+        ui.add_space(8.0);
+    }
+
     fn handle_keys(&mut self, ctx: &egui::Context) {
         if self.settings.is_some() {
             self.settings_keys(ctx);
+            return;
+        }
+        if self.confirm_clear {
+            let (yes, no) = ctx.input_mut(|i| (i.consume_key(Modifiers::NONE, Key::Enter), i.consume_key(Modifiers::NONE, Key::Escape)));
+            if yes {
+                let only_starred = self.clearable() == 0;
+                self.clear_history(only_starred);
+            } else if no {
+                self.confirm_clear = false;
+            }
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::D)) {
+            self.ask_clear();
             return;
         }
         let n = self.filtered.len();
@@ -1108,7 +1224,17 @@ impl Picker {
         if self.settings.is_some() {
             return;
         }
-        let mut x = gear_r.left() - 10.0;
+        let trash_r = btn(3.0);
+        let clear = icon_button(ui, trash_r, "clear", self.confirm_clear, trash_can)
+            .on_hover_text(format!("Clear history ({}+Shift+D) – starred clips stay", if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" }));
+        if clear.clicked() {
+            if self.confirm_clear {
+                self.confirm_clear = false;
+            } else {
+                self.ask_clear();
+            }
+        }
+        let mut x = trash_r.left() - 10.0;
         for (label, active) in labels.iter().rev() {
             let pinned_chip = *label == "Starred";
             let w = 22.0 + 7.0 * label.chars().count() as f32 + if pinned_chip { 12.0 } else { 0.0 };
@@ -1452,6 +1578,7 @@ impl eframe::App for Picker {
             self.header(ui);
             ui.add_space(10.0);
             self.update_bar(ui);
+            self.clear_bar(ui);
             if self.settings.is_some() {
                 let h = ui.available_height() - 22.0 - 8.0;
                 self.settings_panel(ui, h);
@@ -1479,6 +1606,13 @@ impl eframe::App for Picker {
         if self.frames == 1 {
             if let Some(n) = std::env::var("CLIPPY_DEBUG_SEL").ok().and_then(|v| v.parse::<usize>().ok()) {
                 self.sel = n.saturating_sub(1).min(self.filtered.len().saturating_sub(1));
+            }
+            // CLIPPY_DEBUG_CLEAR=ask shows the "Clear history?" bar, =yes clears
+            match std::env::var("CLIPPY_DEBUG_CLEAR").as_deref() {
+                Ok("ask") => self.ask_clear(),
+                Ok("yes") => self.clear_history(false),
+                Ok("all") => self.clear_history(true),
+                _ => {}
             }
         }
         let shot_after = std::env::var("CLIPPY_SCREENSHOT_AFTER_MS").ok().and_then(|v| v.parse::<u64>().ok());
