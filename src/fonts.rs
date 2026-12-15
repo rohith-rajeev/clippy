@@ -182,8 +182,16 @@ pub fn install_for(ctx: &egui::Context, text: &str) {
     install_with(ctx, |role| needed.contains(role));
 }
 
+/// The font family of the "Clippy" wordmark (Bricolage Grotesque SemiBold,
+/// SIL Open Font License – assets/fonts/OFL.txt; Latin subset).
+pub const WORDMARK: &str = "wordmark";
+
 fn install_with(ctx: &egui::Context, wanted: impl Fn(&str) -> bool) {
     let mut defs = FontDefinitions::default();
+    defs.font_data.insert(
+        WORDMARK.into(),
+        Arc::new(FontData::from_static(include_bytes!("../assets/fonts/BricolageGrotesque-SemiBold.ttf"))),
+    );
     let mut names = Vec::new();
     for (role, path) in fallback_files().into_iter().filter(|(role, _)| wanted(role)) {
         if let Some(m) = map(&path) {
@@ -201,6 +209,9 @@ fn install_with(ctx: &egui::Context, wanted: impl Fn(&str) -> bool) {
             list.insert(at + i, n.clone());
         }
     }
+    let mut wordmark = vec![WORDMARK.to_string()];
+    wordmark.extend(defs.families[&FontFamily::Proportional].iter().cloned());
+    defs.families.insert(FontFamily::Name(WORDMARK.into()), wordmark);
     ctx.set_fonts(defs);
 }
 

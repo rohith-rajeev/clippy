@@ -27,7 +27,7 @@ you copy and pastes any of it back in a few keystrokes.
 
 ## Install
 
-Current version: **1.2.0**. Every download is on the
+Current version: **1.3.0**. Every download is on the
 [releases page](https://github.com/rohith-rajeev/clippy/releases/latest).
 
 ### Any Linux or Mac: one line
@@ -194,6 +194,27 @@ Unpinned, Clippy behaves like a quick popup: pick an item and it's pasted into t
 > Clippy window runs through XWayland, where GNOME honours "always on top".
 > This happens automatically.
 
+## Themes
+
+Click the **gear** in the Clippy header → *Appearance* and pick a theme. It
+applies at once to this window and the clip wheel, and Clippy's icon follows it:
+the logo in the app, the window's icon in the taskbar or Dock, the launcher
+icon on Linux and the Start menu shortcut on Windows. (On macOS, Clippy.app's
+own icon in Finder stays violet: changing it would break the app's signature.)
+
+<p align="center"><img src="assets/screenshot-themes.png" width="560" alt="Clippy's theme picker"></p>
+
+| Theme | |
+|---|---|
+| **Violet** | Clippy's own colours (the default) |
+| **Graphite** | neutral dark grey with a calm blue: the professional one |
+| **Midnight** | deep navy with cyan and mint |
+| **Sage** | muted greens |
+| **Ember** | warm charcoal with orange |
+| **Paper** | light, clean, blue accents |
+| **Monochrome** | black, white and greys only |
+| **Mono Light** | the same, on white |
+
 ## Changing the hotkey
 
 Click the **gear** in the Clippy header → *Global shortcut*. Toggle the
@@ -237,6 +258,7 @@ or `%APPDATA%\Clippy\config` (Windows):
 
 ```ini
 hotkey = super+shift+v        # macOS: cmd+shift+v, Windows: ctrl+alt+v (or set it in the app)
+theme = violet                # graphite, midnight, sage, ember, paper, mono, mono-light (or pick in the app)
 wheel_hotkey = alt+backquote  # clip wheel: hold Alt, tap `, scroll, release
 wheel_sound = true            # soft tick while scrolling the wheel
 bulk_delimiter = "\n"         # "paste all" separator: \n, \t, \s, or any text
@@ -296,6 +318,10 @@ The mark is flat and 2D: the current clip (white) in front of your history
 (teal). Rendering is defined in `src/brand.rs`, and `assets/logo.svg` mirrors
 it. Export PNGs with `clippy logo <dir>`.
 
+The wordmark is set in [Bricolage Grotesque](https://github.com/ateliertriay/bricolage)
+SemiBold (SIL Open Font License, see `assets/fonts/OFL.txt`); Clippy bundles a
+small Latin subset of it.
+
 ## Build from source
 
 Rust 1.89+. Linux needs the usual X11/Wayland/GL development libraries, which
@@ -325,4 +351,5 @@ repository for updates, and each release's downloads are mirrored there.
 
 ## License
 
-[MIT](LICENSE) © rohith-rajeev
+[MIT](LICENSE) © rohith-rajeev. The bundled Bricolage Grotesque font is under the
+[SIL Open Font License 1.1](assets/fonts/OFL.txt).

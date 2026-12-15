@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::brand::{self, color};
+use crate::brand::{self, pal};
 use crate::config::{self, Config};
 use crate::hotkey;
 use crate::ipc::{self, Request};
@@ -52,6 +52,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let cfg = Config::load();
+    brand::set_theme(&cfg.theme);
     let pinned = cfg.always_on_top;
     // Remember the real Wayland display so a relaunch can switch back to it.
     let wayland = std::env::var_os("CLIPPY_WAYLAND_DISPLAY").or_else(|| std::env::var_os("WAYLAND_DISPLAY"));
@@ -69,7 +70,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let relaunch = Arc::new(AtomicBool::new(false));
 
-    let icon = egui::IconData { rgba: brand::logo_rgba(128), width: 128, height: 128 };
+    let icon = window_icon();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(brand::NAME)
@@ -155,20 +156,31 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     result.map_err(|e| e.to_string().into())
 }
 
+/// The window's icon (taskbar, Dock, Alt+Tab), in the current theme's colours.
+fn window_icon() -> egui::IconData {
+    egui::IconData { rgba: pal().logo_rgba(128), width: 128, height: 128 }
+}
+
+/// The in-app logo, in the current theme's colours.
+fn themed_logo(ctx: &egui::Context) -> TextureHandle {
+    let px = 64;
+    ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([px, px], &pal().logo_rgba(px as u32)), TextureOptions::LINEAR)
+}
+
 fn apply_theme(ctx: &egui::Context) {
-    ctx.set_visuals(egui::Visuals::dark());
+    ctx.set_visuals(if pal().dark { egui::Visuals::dark() } else { egui::Visuals::light() });
     ctx.all_styles_mut(|s| {
         let v = &mut s.visuals;
-        v.panel_fill = rgb(color::INK);
-        v.window_fill = rgb(color::INK);
-        v.extreme_bg_color = rgb(color::SURFACE);
-        v.override_text_color = Some(rgb(color::TEXT));
-        v.selection.bg_fill = rgba(color::VIOLET, 140);
-        v.selection.stroke = Stroke::new(1.0, rgb(color::TEXT));
-        v.text_cursor.stroke = Stroke::new(2.0, rgb(color::TEAL));
+        v.panel_fill = rgb(pal().bg);
+        v.window_fill = rgb(pal().bg);
+        v.extreme_bg_color = rgb(pal().surface);
+        v.override_text_color = Some(rgb(pal().text));
+        v.selection.bg_fill = rgba(pal().primary, 140);
+        v.selection.stroke = Stroke::new(1.0, rgb(pal().text));
+        v.text_cursor.stroke = Stroke::new(2.0, rgb(pal().accent));
         v.widgets.inactive.bg_stroke = Stroke::NONE;
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0, rgba(color::VIOLET, 120));
-        v.widgets.active.bg_stroke = Stroke::new(1.0, rgb(color::VIOLET));
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, rgba(pal().primary, 120));
+        v.widgets.active.bg_stroke = Stroke::new(1.0, rgb(pal().primary));
         s.spacing.item_spacing = Vec2::new(8.0, 0.0);
         s.spacing.scroll.bar_width = 6.0;
         s.spacing.scroll.floating = true;
@@ -409,11 +421,11 @@ fn icon_button(ui: &mut egui::Ui, r: Rect, id: &str, active: bool, draw: impl Fn
     let resp = ui.interact(r, ui.scope_id().with(id), Sense::click());
     let p = ui.painter();
     if active {
-        p.rect_filled(r, CornerRadius::same(12), rgb(color::VIOLET));
+        p.rect_filled(r, CornerRadius::same(12), rgb(pal().primary));
     } else if resp.hovered() {
-        p.rect_filled(r, CornerRadius::same(12), rgb(color::SURFACE_HI));
+        p.rect_filled(r, CornerRadius::same(12), rgb(pal().surface_hi));
     }
-    let col = if active || resp.hovered() { Color32::WHITE } else { rgb(color::MUTED) };
+    let col = if active { rgb(pal().on_primary) } else if resp.hovered() { rgb(pal().text) } else { rgb(pal().muted) };
     draw(p, r.center(), col);
     resp
 }
@@ -434,7 +446,7 @@ fn bulk_editor(ui: &mut egui::Ui, bulk: &mut String) {
     });
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Custom").size(13.0).color(rgb(color::MUTED)));
+        ui.label(egui::RichText::new("Custom").size(13.0).color(rgb(pal().muted)));
         let field = egui::TextEdit::singleline(bulk)
             .font(egui::TextStyle::Monospace)
             .desired_width(140.0)
@@ -442,15 +454,15 @@ fn bulk_editor(ui: &mut egui::Ui, bulk: &mut String) {
         if ui.add(field).changed() {
             changed = true;
         }
-        ui.label(egui::RichText::new("\\n new line · \\t tab · \\s space").size(11.5).color(rgb(color::MUTED)));
+        ui.label(egui::RichText::new("\\n new line · \\t tab · \\s space").size(11.5).color(rgb(pal().muted)));
     });
     // preview: three sample clips joined exactly as they will be pasted
     let sep = crate::config::unescape(bulk).replace('\t', " ⇥ ");
     let sample = ["first", "second", "third"].join(&sep);
     ui.add_space(4.0);
-    egui::Frame::NONE.fill(rgb(color::INK)).corner_radius(CornerRadius::same(6)).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
+    egui::Frame::NONE.fill(rgb(pal().bg)).corner_radius(CornerRadius::same(6)).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(egui::RichText::new(sample).monospace().size(12.5).color(rgb(color::TEXT)));
+        ui.label(egui::RichText::new(sample).monospace().size(12.5).color(rgb(pal().text)));
     });
     if changed {
         let mut cfg = Config::load();
@@ -475,7 +487,7 @@ fn shortcut_editor(ui: &mut egui::Ui, st: &mut Editor, which: hotkey::Shortcut) 
                 st.status = None;
             }
         }
-        ui.label(egui::RichText::new("+").size(16.0).color(rgb(color::MUTED)));
+        ui.label(egui::RichText::new("+").size(16.0).color(rgb(pal().muted)));
         let label = if st.recording { "Press a key…".to_string() } else { hotkey::display(&st.key) };
         if keycap_button(ui, &label, st.recording).clicked() {
             st.recording = !st.recording;
@@ -489,12 +501,12 @@ fn shortcut_editor(ui: &mut egui::Ui, st: &mut Editor, which: hotkey::Shortcut) 
                     Err(msg) => (false, msg),
                 });
             }
-            ui.label(egui::RichText::new(hotkey::display(&spec)).size(13.5).monospace().color(rgb(color::TEAL)));
+            ui.label(egui::RichText::new(hotkey::display(&spec)).size(13.5).monospace().color(rgb(pal().accent)));
         });
     });
     if let Some((ok, msg)) = &st.status {
         ui.add_space(4.0);
-        ui.label(egui::RichText::new(msg).size(12.0).color(if *ok { rgb(color::TEAL) } else { rgb(color::SPARK) }));
+        ui.label(egui::RichText::new(msg).size(12.0).color(if *ok { rgb(pal().accent) } else { rgb(pal().star) }));
     }
 }
 
@@ -514,12 +526,12 @@ fn chip(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
     let g = ui.painter().layout_no_wrap(label.to_string(), FontId::proportional(13.0), Color32::WHITE);
     let (r, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 22.0, 28.0), Sense::click());
     let p = ui.painter();
-    let fill = if on { rgb(color::VIOLET) } else if resp.hovered() { rgb(color::SURFACE_HI) } else { rgb(color::INK) };
+    let fill = if on { rgb(pal().primary) } else if resp.hovered() { rgb(pal().surface_hi) } else { rgb(pal().bg) };
     p.rect_filled(r, CornerRadius::same(14), fill);
     if !on {
-        p.rect_stroke(r, CornerRadius::same(14), Stroke::new(1.0, rgba(color::VIOLET, 110)), StrokeKind::Inside);
+        p.rect_stroke(r, CornerRadius::same(14), Stroke::new(1.0, rgba(pal().primary, 110)), StrokeKind::Inside);
     }
-    p.text(r.center(), Align2::CENTER_CENTER, label, FontId::proportional(13.0), if on { Color32::WHITE } else { rgb(color::MUTED) });
+    p.text(r.center(), Align2::CENTER_CENTER, label, FontId::proportional(13.0), if on { rgb(pal().on_primary) } else { rgb(pal().muted) });
     resp
 }
 
@@ -527,10 +539,10 @@ fn keycap_button(ui: &mut egui::Ui, label: &str, recording: bool) -> egui::Respo
     let w = if recording { 120.0 } else { 56.0f32.max(label.len() as f32 * 10.0 + 24.0) };
     let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 30.0), Sense::click());
     let p = ui.painter();
-    p.rect_filled(r, CornerRadius::same(7), rgb(color::SURFACE_HI));
-    let border = if recording { rgb(color::TEAL) } else if resp.hovered() { rgb(color::VIOLET) } else { rgba(color::VIOLET, 90) };
+    p.rect_filled(r, CornerRadius::same(7), rgb(pal().surface_hi));
+    let border = if recording { rgb(pal().accent) } else if resp.hovered() { rgb(pal().primary) } else { rgba(pal().primary, 90) };
     p.rect_stroke(r, CornerRadius::same(7), Stroke::new(1.5, border), StrokeKind::Inside);
-    p.text(r.center(), Align2::CENTER_CENTER, label, FontId::monospace(13.0), if recording { rgb(color::TEAL) } else { Color32::WHITE });
+    p.text(r.center(), Align2::CENTER_CENTER, label, FontId::monospace(13.0), if recording { rgb(pal().accent) } else { rgb(pal().text) });
     resp.on_hover_text("Click, then press the key")
 }
 
@@ -538,26 +550,78 @@ fn keycap_button(ui: &mut egui::Ui, label: &str, recording: bool) -> egui::Respo
 fn danger_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let g = ui.painter().layout_no_wrap(label.to_string(), FontId::proportional(13.0), Color32::WHITE);
     let (r, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 28.0, 30.0), Sense::click());
-    let fill = if resp.hovered() { rgb(color::CORAL).gamma_multiply(0.85) } else { rgb(color::CORAL) };
+    let fill = if resp.hovered() { rgb(pal().danger).gamma_multiply(0.85) } else { rgb(pal().danger) };
     ui.painter().rect_filled(r, CornerRadius::same(8), fill);
     ui.painter().galley(Pos2::new(r.left() + 14.0, r.center().y - g.size().y / 2.0), g, Color32::WHITE);
     resp
 }
 
 fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    let g = ui.painter().layout_no_wrap(label.to_string(), FontId::proportional(13.0), Color32::WHITE);
+    let g = ui.painter().layout_no_wrap(label.to_string(), FontId::proportional(13.0), rgb(pal().on_primary));
     let (r, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 28.0, 30.0), Sense::click());
-    let fill = if resp.hovered() { rgb(color::TEAL) } else { rgb(color::VIOLET) };
+    let fill = if resp.hovered() { rgba(pal().primary, 210) } else { rgb(pal().primary) };
     ui.painter().rect_filled(r, CornerRadius::same(8), fill);
-    ui.painter().galley(Pos2::new(r.left() + 14.0, r.center().y - g.size().y / 2.0), g, Color32::WHITE);
+    ui.painter().galley(Pos2::new(r.left() + 14.0, r.center().y - g.size().y / 2.0), g, rgb(pal().on_primary));
     resp
+}
+
+/// The theme tiles: each a small preview drawn in its own colours. Returns
+/// the theme clicked, if any.
+fn theme_grid(ui: &mut egui::Ui) -> Option<&'static str> {
+    const COLS: usize = 4;
+    let gap = 10.0;
+    let w = ((ui.available_width() - gap * (COLS as f32 - 1.0)) / COLS as f32).floor();
+    let (tile_h, label_h) = (58.0, 22.0);
+    let current = pal().id;
+    let mut picked = None;
+    for row in brand::THEMES.chunks(COLS) {
+        let (band, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), tile_h + label_h), Sense::hover());
+        for (i, t) in row.iter().enumerate() {
+            let r = Rect::from_min_size(band.min + Vec2::new(i as f32 * (w + gap), 0.0), Vec2::new(w, tile_h));
+            let resp = ui.interact(r.union(r.translate(Vec2::new(0.0, label_h))), ui.scope_id().with(("theme", t.id)), Sense::click());
+            let p = ui.painter();
+            let on = t.id == current;
+            if on {
+                p.rect_stroke(r.expand(3.0), CornerRadius::same(12), Stroke::new(2.0, rgb(pal().accent)), StrokeKind::Outside);
+            } else if resp.hovered() {
+                p.rect_stroke(r.expand(3.0), CornerRadius::same(12), Stroke::new(1.0, rgba(pal().muted, 140)), StrokeKind::Outside);
+            }
+            // a miniature Clippy window in the theme's colours
+            p.rect_filled(r, CornerRadius::same(9), rgb(t.bg));
+            p.rect_stroke(r, CornerRadius::same(9), Stroke::new(1.0, rgba(t.muted, 60)), StrokeKind::Inside);
+            let m = r.left_top() + Vec2::new(10.0, 10.0);
+            p.rect_filled(Rect::from_min_size(m, Vec2::splat(11.0)), CornerRadius::same(3), rgb(t.logo[0]));
+            p.rect_filled(Rect::from_min_size(m + Vec2::new(16.0, 3.0), Vec2::new(26.0, 5.0)), CornerRadius::same(2), rgb(t.text));
+            p.circle_filled(Pos2::new(r.right() - 14.0, m.y + 5.5), 4.5, rgb(t.primary));
+            p.circle_filled(Pos2::new(r.right() - 26.0, m.y + 5.5), 4.5, rgb(t.accent));
+            let row1 = Rect::from_min_size(Pos2::new(r.left() + 8.0, m.y + 18.0), Vec2::new(r.width() - 16.0, 10.0));
+            p.rect_filled(row1, CornerRadius::same(3), rgb(t.surface_hi));
+            p.rect_filled(Rect::from_min_size(row1.min, Vec2::new(2.5, row1.height())), CornerRadius::same(1), rgb(t.accent));
+            p.rect_filled(Rect::from_min_size(row1.min + Vec2::new(8.0, 3.5), Vec2::new(row1.width() * 0.45, 3.0)), CornerRadius::same(1), rgb(t.text));
+            let row2 = row1.translate(Vec2::new(0.0, 13.0));
+            p.rect_filled(Rect::from_min_size(row2.min + Vec2::new(8.0, 3.5), Vec2::new(row2.width() * 0.3, 3.0)), CornerRadius::same(1), rgba(t.muted, 200));
+            p.text(
+                Pos2::new(r.center().x, r.bottom() + label_h / 2.0 + 2.0),
+                Align2::CENTER_CENTER,
+                t.name,
+                FontId::proportional(12.5),
+                if on { rgb(pal().text) } else { rgb(pal().muted) },
+            );
+            if resp.clicked() && !on {
+                picked = Some(t.id);
+            }
+            resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        }
+        ui.add_space(4.0);
+    }
+    picked
 }
 
 /// iOS-style on/off switch.
 fn switch(ui: &mut egui::Ui, on: bool) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::new(42.0, 24.0), Sense::click());
     let p = ui.painter();
-    p.rect_filled(r, CornerRadius::same(12), if on { rgb(color::TEAL) } else { rgb(color::SURFACE_HI) });
+    p.rect_filled(r, CornerRadius::same(12), if on { rgb(pal().accent) } else { rgb(pal().surface_hi) });
     let x = if on { r.right() - 12.0 } else { r.left() + 12.0 };
     p.circle_filled(Pos2::new(x, r.center().y), 9.0, Color32::WHITE);
     resp
@@ -611,12 +675,7 @@ impl Picker {
         relaunch: Arc<AtomicBool>,
         incoming: Arc<Mutex<Option<Vec<Entry>>>>,
     ) -> Self {
-        let logo_px = 64;
-        let logo = ctx.load_texture(
-            "logo",
-            egui::ColorImage::from_rgba_unmultiplied([logo_px, logo_px], &brand::logo_rgba(logo_px as u32)),
-            TextureOptions::LINEAR,
-        );
+        let logo = themed_logo(ctx);
         Self {
             items: make_items(entries),
             filtered: Vec::new(),
@@ -666,9 +725,9 @@ impl Picker {
         // Only a real new version (and the upgrade started here) earns a bar;
         // check results live in Settings → Updates.
         let (text, col) = match &state {
-            UpdateUi::Available(r) => (format!("Clippy {} is available – you have {}", r.version, update::VERSION), color::TEAL),
-            UpdateUi::Working(m) | UpdateUi::Done(m) if self.banner_upgrading => (m.clone(), color::TEAL),
-            UpdateUi::Failed(m) if self.banner_upgrading => (format!("Couldn't upgrade: {m}"), color::SPARK),
+            UpdateUi::Available(r) => (format!("Clippy {} is available – you have {}", r.version, update::VERSION), pal().accent),
+            UpdateUi::Working(m) | UpdateUi::Done(m) if self.banner_upgrading => (m.clone(), pal().accent),
+            UpdateUi::Failed(m) if self.banner_upgrading => (format!("Couldn't upgrade: {m}"), pal().star),
             _ => return,
         };
         if !self.update_banner {
@@ -685,7 +744,7 @@ impl Picker {
                 // fixed height: one row, never more
                 ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    let mut job = LayoutJob::single_section(text, TextFormat { font_id: FontId::proportional(13.0), color: rgb(color::TEXT), ..Default::default() });
+                    let mut job = LayoutJob::single_section(text, TextFormat { font_id: FontId::proportional(13.0), color: rgb(pal().text), ..Default::default() });
                     job.wrap.max_rows = 1;
                     job.wrap.max_width = (ui.available_width() - if matches!(state, UpdateUi::Available(_)) { 190.0 } else { 70.0 }).max(60.0);
                     job.wrap.break_anywhere = true;
@@ -707,7 +766,7 @@ impl Picker {
                             }
                         }
                         UpdateUi::Working(_) => {
-                            ui.add(egui::Spinner::new().size(16.0).color(rgb(color::TEAL)));
+                            ui.add(egui::Spinner::new().size(16.0).color(rgb(pal().accent)));
                         }
                         _ => {
                             if chip(ui, "OK", false).clicked() {
@@ -872,15 +931,15 @@ impl Picker {
             format!("Clear {n} clip{} from your history?{}", if n == 1 { "" } else { "s" }, if kept > 0 { format!(" {kept} starred stay.") } else { String::new() })
         };
         egui::Frame::NONE
-            .fill(rgba(color::CORAL, 30))
-            .stroke(Stroke::new(1.0, rgba(color::CORAL, 150)))
+            .fill(rgba(pal().danger, 30))
+            .stroke(Stroke::new(1.0, rgba(pal().danger, 150)))
             .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::symmetric(12, 6))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    ui.label(egui::RichText::new(text).size(13.0).color(rgb(color::TEXT)));
+                    ui.label(egui::RichText::new(text).size(13.0).color(rgb(pal().text)));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if danger_button(ui, if n == 0 { "Remove" } else { "Clear" }).on_hover_text("Enter").clicked() {
                             self.clear_history(n == 0);
@@ -1017,17 +1076,18 @@ impl Picker {
     fn settings_panel(&mut self, ui: &mut egui::Ui, height: f32) {
         let pinned = self.pinned;
         let mut toggle_pin = false;
+        let mut pick_theme: Option<&'static str> = None;
         let upd = self.update.clone();
         let ctx = ui.ctx().clone();
         let Some(st) = self.settings.as_mut() else { return };
         let section = |ui: &mut egui::Ui, title: &str, sub: &str| {
-            ui.label(egui::RichText::new(title).size(15.0).color(rgb(color::TEXT)));
+            ui.label(egui::RichText::new(title).size(15.0).color(rgb(pal().text)));
             ui.add_space(2.0);
-            ui.label(egui::RichText::new(sub).size(12.0).color(rgb(color::MUTED)));
+            ui.label(egui::RichText::new(sub).size(12.0).color(rgb(pal().muted)));
             ui.add_space(8.0);
         };
         let card = egui::Frame::NONE
-            .fill(rgb(color::SURFACE))
+            .fill(rgb(pal().surface))
             .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::symmetric(16, 12));
 
@@ -1039,6 +1099,12 @@ impl Picker {
             let bulk = &mut st.bulk;
             let check_updates = &mut st.check_updates;
             egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
+            card.show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section(ui, "Appearance", "Colours for this window and the clip wheel.");
+                pick_theme = theme_grid(ui);
+            });
+            ui.add_space(8.0);
             card.show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 section(ui, "Open Clippy", "Global shortcut for this window.");
@@ -1132,7 +1198,7 @@ impl Picker {
                             }
                         }
                         UpdateUi::Checking | UpdateUi::Working(_) => {
-                            ui.add(egui::Spinner::new().size(16.0).color(rgb(color::TEAL)));
+                            ui.add(egui::Spinner::new().size(16.0).color(rgb(pal().accent)));
                         }
                         _ => {
                             if primary_button(ui, "Check for updates").clicked() {
@@ -1141,12 +1207,12 @@ impl Picker {
                         }
                     }
                     let (msg, col) = match &state {
-                        UpdateUi::Idle | UpdateUi::Available(_) => (String::new(), color::MUTED),
-                        UpdateUi::Checking => ("Checking…".into(), color::MUTED),
-                        UpdateUi::UpToDate => (format!("You're on the latest version ({}).", update::VERSION), color::TEAL),
-                        UpdateUi::CheckFailed => ("Couldn't check right now – try again later.".into(), color::MUTED),
-                        UpdateUi::Working(m) | UpdateUi::Done(m) => (m.clone(), color::TEAL),
-                        UpdateUi::Failed(m) => (format!("Couldn't upgrade: {m}"), color::SPARK),
+                        UpdateUi::Idle | UpdateUi::Available(_) => (String::new(), pal().muted),
+                        UpdateUi::Checking => ("Checking…".into(), pal().muted),
+                        UpdateUi::UpToDate => (format!("You're on the latest version ({}).", update::VERSION), pal().accent),
+                        UpdateUi::CheckFailed => ("Couldn't check right now – try again later.".into(), pal().muted),
+                        UpdateUi::Working(m) | UpdateUi::Done(m) => (m.clone(), pal().accent),
+                        UpdateUi::Failed(m) => (format!("Couldn't upgrade: {m}"), pal().star),
                     };
                     if !msg.is_empty() {
                         ui.add(egui::Label::new(egui::RichText::new(msg).size(12.5).color(rgb(col))).wrap());
@@ -1161,6 +1227,24 @@ impl Picker {
         if toggle_pin {
             self.toggle_window_pin(ui.ctx());
         }
+        if let Some(id) = pick_theme {
+            self.set_theme(ui.ctx(), id);
+        }
+    }
+
+    /// Switch themes now, and remember the choice (the wheel reads it when it opens).
+    fn set_theme(&mut self, ctx: &egui::Context, id: &str) {
+        brand::set_theme(id);
+        apply_theme(ctx);
+        self.logo = themed_logo(ctx);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(window_icon()))));
+        let mut cfg = Config::load();
+        cfg.theme = id.to_string();
+        if let Err(e) = cfg.save() {
+            self.notify(format!("Couldn't save the theme: {e}"));
+        }
+        // the launcher / Start menu icon too (writes files, runs tools: off the UI thread)
+        std::thread::spawn(crate::install::apply_theme_icons);
     }
 
     // ---------------------------------------------------------------- drawing
@@ -1178,19 +1262,26 @@ impl Picker {
         let p = ui.painter();
         let logo_rect = Rect::from_min_size(rect.left_center() - Vec2::new(0.0, 14.0), Vec2::splat(28.0));
         p.image(self.logo.id(), logo_rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
-        let wm = p.text(
-            Pos2::new(logo_rect.right() + 10.0, rect.center().y),
-            Align2::LEFT_CENTER,
-            brand::NAME,
-            FontId::proportional(21.0),
-            rgb(color::TEXT),
+        // the wordmark: Bricolage Grotesque SemiBold, tracked in a little
+        let mut job = LayoutJob::single_section(
+            brand::NAME.to_string(),
+            TextFormat {
+                font_id: FontId::new(22.0, egui::FontFamily::Name(crate::fonts::WORDMARK.into())),
+                color: rgb(pal().text),
+                extra_letter_spacing: -0.35,
+                ..Default::default()
+            },
         );
+        job.wrap.max_rows = 1;
+        let g = p.layout_job(job);
+        let wm = Rect::from_min_size(Pos2::new(logo_rect.right() + 9.0, rect.center().y - g.size().y / 2.0 - 1.0), g.size());
+        p.galley(wm.min, g, rgb(pal().text));
         p.text(
             Pos2::new(wm.right() + 10.0, rect.center().y + 2.0),
             Align2::LEFT_CENTER,
             brand::TAGLINE,
             FontId::proportional(12.0),
-            rgb(color::MUTED),
+            rgb(pal().muted),
         );
         // segmented All | Pinned chip
         let labels = [("All", !self.pinned_only), ("Starred", self.pinned_only)];
@@ -1243,13 +1334,13 @@ impl Picker {
             let resp = ui.interact(r, ui.scope_id().with(label), Sense::click());
             let p = ui.painter();
             if *active {
-                p.rect_filled(r, CornerRadius::same(12), rgb(color::VIOLET));
+                p.rect_filled(r, CornerRadius::same(12), rgb(pal().primary));
             } else if resp.hovered() {
-                p.rect_filled(r, CornerRadius::same(12), rgb(color::SURFACE_HI));
+                p.rect_filled(r, CornerRadius::same(12), rgb(pal().surface_hi));
             }
-            let fg = if *active { Color32::WHITE } else { rgb(color::MUTED) };
+            let fg = if *active { rgb(pal().on_primary) } else { rgb(pal().muted) };
             if pinned_chip {
-                star(p, Pos2::new(r.left() + 14.0, r.center().y), 5.5, if *active { Color32::WHITE } else { rgb(color::SPARK) });
+                star(p, Pos2::new(r.left() + 14.0, r.center().y), 5.5, if *active { rgb(pal().on_primary) } else { rgb(pal().star) });
                 p.text(Pos2::new(r.center().x + 6.0, r.center().y), Align2::CENTER_CENTER, label, FontId::proportional(12.5), fg);
             } else {
                 p.text(r.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.5), fg);
@@ -1263,15 +1354,15 @@ impl Picker {
 
     fn search(&mut self, ui: &mut egui::Ui) {
         let frame = egui::Frame::NONE
-            .fill(rgb(color::SURFACE))
+            .fill(rgb(pal().surface))
             .corner_radius(CornerRadius::same(10))
-            .stroke(Stroke::new(1.5, rgba(color::VIOLET, 200)))
+            .stroke(Stroke::new(1.5, rgba(pal().primary, 200)))
             .inner_margin(Margin::symmetric(12, 9));
         frame.show(ui, |ui| {
             ui.horizontal(|ui| {
                 let (icon, _) = ui.allocate_exact_size(Vec2::new(18.0, 20.0), Sense::hover());
-                magnifier(ui.painter(), icon.center(), rgb(color::TEAL));
-                let hint = egui::RichText::new("Type to search your clipboard…").color(rgb(color::MUTED));
+                magnifier(ui.painter(), icon.center(), rgb(pal().accent));
+                let hint = egui::RichText::new("Type to search your clipboard…").color(rgb(pal().muted));
                 let te = egui::TextEdit::singleline(&mut self.query)
                     .hint_text(hint)
                     .frame(egui::Frame::NONE)
@@ -1283,7 +1374,7 @@ impl Picker {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let n = self.filtered.len();
-                    ui.label(egui::RichText::new(format!("{n} clip{}", if n == 1 { "" } else { "s" })).size(12.0).color(rgb(color::MUTED)));
+                    ui.label(egui::RichText::new(format!("{n} clip{}", if n == 1 { "" } else { "s" })).size(12.0).color(rgb(pal().muted)));
                 });
             });
         });
@@ -1300,8 +1391,8 @@ impl Picker {
             } else {
                 ("No matches", "Try fewer or different words.")
             };
-            p.text(r.center() - Vec2::new(0.0, 12.0), Align2::CENTER_CENTER, title, FontId::proportional(17.0), rgb(color::TEXT));
-            p.text(r.center() + Vec2::new(0.0, 14.0), Align2::CENTER_CENTER, sub, FontId::proportional(13.0), rgb(color::MUTED));
+            p.text(r.center() - Vec2::new(0.0, 12.0), Align2::CENTER_CENTER, title, FontId::proportional(17.0), rgb(pal().text));
+            p.text(r.center() + Vec2::new(0.0, 14.0), Align2::CENTER_CENTER, sub, FontId::proportional(13.0), rgb(pal().muted));
             return;
         }
         let mut clicked: Option<(usize, bool)> = None;
@@ -1328,13 +1419,13 @@ impl Picker {
                     let row = rect.shrink2(Vec2::new(2.0, 2.0));
                     let flashing = self.flash.is_some_and(|(id, t)| id == item.entry.id && t.elapsed() < Duration::from_millis(600));
                     if flashing {
-                        p.rect_filled(row, CornerRadius::same(8), rgba(color::TEAL, 90));
+                        p.rect_filled(row, CornerRadius::same(8), rgba(pal().accent, 90));
                     } else if selected {
-                        p.rect_filled(row, CornerRadius::same(8), rgb(color::SURFACE_HI));
+                        p.rect_filled(row, CornerRadius::same(8), rgb(pal().surface_hi));
                         p.rect_filled(
                             Rect::from_min_size(row.left_top() + Vec2::new(0.0, 7.0), Vec2::new(3.0, row.height() - 14.0)),
                             CornerRadius::same(2),
-                            rgb(color::TEAL),
+                            rgb(pal().accent),
                         );
                     }
                     // quick-pick number
@@ -1345,30 +1436,30 @@ impl Picker {
                             Align2::LEFT_CENTER,
                             format!("{}", pos + 1),
                             FontId::monospace(12.0),
-                            if selected { rgb(color::TEAL) } else { rgba(color::MUTED, 150) },
+                            if selected { rgb(pal().accent) } else { rgba(pal().muted, 150) },
                         );
                     }
                     x += 20.0;
                     // real-file tag: [📎 FILE]
                     if let Some((missing, tag)) = &item.file {
-                        let col = if *missing { rgba(color::MUTED, 200) } else { rgb(color::TEAL) };
-                        let g = p.layout_no_wrap(tag.clone(), FontId::proportional(10.0), rgb(color::INK));
+                        let col = if *missing { rgba(pal().muted, 200) } else { rgb(pal().accent) };
+                        let g = p.layout_no_wrap(tag.clone(), FontId::proportional(10.0), rgb(pal().bg));
                         let pill = Rect::from_min_size(Pos2::new(x, row.center().y - 9.0), Vec2::new(g.size().x + 28.0, 18.0));
                         p.rect_filled(pill, CornerRadius::same(9), col);
-                        paperclip(&p, Pos2::new(pill.left() + 10.5, pill.center().y), 15.0, rgb(color::INK));
-                        p.galley(Pos2::new(pill.left() + 20.0, pill.center().y - g.size().y / 2.0), g, rgb(color::INK));
+                        paperclip(&p, Pos2::new(pill.left() + 10.5, pill.center().y), 15.0, rgb(pal().bg));
+                        p.galley(Pos2::new(pill.left() + 20.0, pill.center().y - g.size().y / 2.0), g, rgb(pal().bg));
                         x = pill.right() + 9.0;
                     }
                     // right side: pin + age
                     let mut right = row.right() - 12.0;
-                    let age = p.text(Pos2::new(right, row.center().y), Align2::RIGHT_CENTER, ago(item.entry.ts), FontId::proportional(12.0), rgb(color::MUTED));
+                    let age = p.text(Pos2::new(right, row.center().y), Align2::RIGHT_CENTER, ago(item.entry.ts), FontId::proportional(12.0), rgb(pal().muted));
                     right = age.left() - 8.0;
                     if item.entry.pinned {
-                        star(&p, Pos2::new(right - 6.0, row.center().y), 6.5, rgb(color::SPARK));
+                        star(&p, Pos2::new(right - 6.0, row.center().y), 6.5, rgb(pal().star));
                         right -= 20.0;
                     }
                     if item.lines > 1 {
-                        let r = p.text(Pos2::new(right, row.center().y), Align2::RIGHT_CENTER, format!("{} lines", item.lines), FontId::proportional(11.0), rgba(color::MUTED, 170));
+                        let r = p.text(Pos2::new(right, row.center().y), Align2::RIGHT_CENTER, format!("{} lines", item.lines), FontId::proportional(11.0), rgba(pal().muted, 170));
                         right = r.left() - 8.0;
                     }
                     // preview text, elided
@@ -1378,7 +1469,7 @@ impl Picker {
                         item.line.clone(),
                         TextFormat {
                             font_id: if is_img { FontId::proportional(14.0) } else { FontId::monospace(13.0) },
-                            color: if gone { rgb(color::MUTED) } else if is_img { rgb(color::TEAL) } else if selected { Color32::WHITE } else { rgb(color::TEXT) },
+                            color: if gone { rgb(pal().muted) } else if is_img { rgb(pal().accent) } else { rgb(pal().text) },
                             ..Default::default()
                         },
                     );
@@ -1388,7 +1479,7 @@ impl Picker {
                     job.wrap.overflow_character = Some('…');
                     let galley = p.layout_job(job);
                     let y = row.center().y - galley.size().y / 2.0;
-                    p.galley(Pos2::new(x, y), galley, rgb(color::TEXT));
+                    p.galley(Pos2::new(x, y), galley, rgb(pal().text));
                 }
             });
         if let Some((pos, paste)) = clicked {
@@ -1416,7 +1507,7 @@ impl Picker {
     fn preview(&mut self, ui: &mut egui::Ui, height: f32) {
         let ctx = ui.ctx().clone();
         let frame = egui::Frame::NONE
-            .fill(rgb(color::SURFACE))
+            .fill(rgb(pal().surface))
             .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::symmetric(12, 10));
         let item = self.selected().map(|i| (i.entry.clone(), i.lines));
@@ -1439,14 +1530,14 @@ impl Picker {
                     format!("image · {w}×{h} · {} KB · {} ago", e.size / 1024, ago(e.ts))
                 }
             };
-            ui.label(egui::RichText::new(meta).size(11.5).color(rgb(color::MUTED)));
+            ui.label(egui::RichText::new(meta).size(11.5).color(rgb(pal().muted)));
             ui.add_space(6.0);
             match e.kind {
                 Kind::Files => {
                     let text: String = e.text.lines().take(5).collect::<Vec<_>>().join("\n");
                     let mut job = LayoutJob::single_section(
                         text,
-                        TextFormat { font_id: FontId::monospace(12.5), color: rgb(color::TEXT), ..Default::default() },
+                        TextFormat { font_id: FontId::monospace(12.5), color: rgb(pal().text), ..Default::default() },
                     );
                     job.wrap.max_width = ui.available_width();
                     job.wrap.max_rows = 5;
@@ -1458,7 +1549,7 @@ impl Picker {
                     let text: String = e.text.lines().take(5).collect::<Vec<_>>().join("\n");
                     let mut job = LayoutJob::single_section(
                         text,
-                        TextFormat { font_id: FontId::monospace(12.5), color: rgb(color::TEXT), ..Default::default() },
+                        TextFormat { font_id: FontId::monospace(12.5), color: rgb(pal().text), ..Default::default() },
                     );
                     job.wrap.max_width = ui.available_width();
                     job.wrap.max_rows = 5;
@@ -1512,8 +1603,8 @@ impl Picker {
         let laid: Vec<_> = hints
             .into_iter()
             .map(|(key, what)| {
-                let k = p.layout_no_wrap(key, FontId::monospace(11.0), rgb(color::TEXT));
-                let w = p.layout_no_wrap(what.to_string(), FontId::proportional(11.5), rgb(color::MUTED));
+                let k = p.layout_no_wrap(key, FontId::monospace(11.0), rgb(pal().text));
+                let w = p.layout_no_wrap(what.to_string(), FontId::proportional(11.5), rgb(pal().muted));
                 (k, w)
             })
             .collect();
@@ -1525,21 +1616,21 @@ impl Picker {
             let w = width(&item);
             let (k, what) = item;
             let cap = Rect::from_min_size(Pos2::new(x, rect.center().y - 9.0), Vec2::new(k.size().x + 10.0, 18.0));
-            p.rect_filled(cap, CornerRadius::same(5), rgb(color::SURFACE_HI));
-            p.galley(Pos2::new(cap.left() + 5.0, cap.center().y - k.size().y / 2.0), k, rgb(color::TEXT));
-            p.galley(Pos2::new(cap.right() + 5.0, rect.center().y - what.size().y / 2.0), what, rgb(color::MUTED));
+            p.rect_filled(cap, CornerRadius::same(5), rgb(pal().surface_hi));
+            p.galley(Pos2::new(cap.left() + 5.0, cap.center().y - k.size().y / 2.0), k, rgb(pal().text));
+            p.galley(Pos2::new(cap.right() + 5.0, rect.center().y - what.size().y / 2.0), what, rgb(pal().muted));
             x += w + gap;
         }
         if let Some((msg, at)) = &self.toast {
             if at.elapsed() < Duration::from_millis(2500) {
                 // the toast covers the hints on the right with a branded pill
-                let g = p.layout_no_wrap(format!("✓  {msg}"), FontId::proportional(12.0), Color32::WHITE);
+                let g = p.layout_no_wrap(format!("✓  {msg}"), FontId::proportional(12.0), rgb(pal().on_accent));
                 let pill = Rect::from_min_size(
                     Pos2::new(rect.right() - g.size().x - 20.0, rect.center().y - 11.0),
                     Vec2::new(g.size().x + 20.0, 22.0),
                 );
-                p.rect_filled(pill.expand(4.0), CornerRadius::same(13), rgb(color::INK));
-                p.rect_filled(pill, CornerRadius::same(11), rgb(color::TEAL));
+                p.rect_filled(pill.expand(4.0), CornerRadius::same(13), rgb(pal().bg));
+                p.rect_filled(pill, CornerRadius::same(11), rgb(pal().accent));
                 p.galley(Pos2::new(pill.left() + 10.0, pill.center().y - g.size().y / 2.0), g, Color32::WHITE);
             }
         }
@@ -1566,13 +1657,13 @@ impl eframe::App for Picker {
         self.handle_keys(&ctx);
 
         let full = ui.max_rect();
-        ui.painter().rect_filled(full, CornerRadius::ZERO, rgb(color::INK));
+        ui.painter().rect_filled(full, CornerRadius::ZERO, rgb(pal().bg));
         // brand accent: a thin violet→teal bar along the top edge
         let bar = Rect::from_min_size(full.left_top(), Vec2::new(full.width(), 3.0));
         let half = bar.width() / 2.0;
-        ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(half, 3.0)), CornerRadius::ZERO, rgb(color::VIOLET));
-        ui.painter().rect_filled(Rect::from_min_size(bar.min + Vec2::new(half, 0.0), Vec2::new(half, 3.0)), CornerRadius::ZERO, rgb(color::TEAL));
-        ui.painter().rect_stroke(full, CornerRadius::ZERO, Stroke::new(1.0, rgba(color::VIOLET, 110)), StrokeKind::Inside);
+        ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(half, 3.0)), CornerRadius::ZERO, rgb(pal().primary));
+        ui.painter().rect_filled(Rect::from_min_size(bar.min + Vec2::new(half, 0.0), Vec2::new(half, 3.0)), CornerRadius::ZERO, rgb(pal().accent));
+        ui.painter().rect_stroke(full, CornerRadius::ZERO, Stroke::new(1.0, rgba(pal().primary, 110)), StrokeKind::Inside);
 
         egui::Frame::NONE.inner_margin(Margin { left: 16, right: 16, top: 14, bottom: 10 }).show(ui, |ui| {
             self.header(ui);
@@ -1606,6 +1697,10 @@ impl eframe::App for Picker {
         if self.frames == 1 {
             if let Some(n) = std::env::var("CLIPPY_DEBUG_SEL").ok().and_then(|v| v.parse::<usize>().ok()) {
                 self.sel = n.saturating_sub(1).min(self.filtered.len().saturating_sub(1));
+            }
+            // CLIPPY_DEBUG_THEME=id switches themes the way the Settings tiles do
+            if let Ok(id) = std::env::var("CLIPPY_DEBUG_THEME") {
+                self.set_theme(&ctx, &id);
             }
             // CLIPPY_DEBUG_CLEAR=ask shows the "Clear history?" bar, =yes clears
             match std::env::var("CLIPPY_DEBUG_CLEAR").as_deref() {

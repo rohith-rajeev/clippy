@@ -95,6 +95,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     crate::ensure_daemon();
     let entries = ipc::request(&Request::List { preview_bytes: Some(2048) })?.entries.unwrap_or_default();
     let cfg = Config::load();
+    crate::brand::set_theme(&cfg.theme);
     let mods = modifiers(&cfg.wheel_hotkey);
     // Already let go (or a shortcut without modifiers): click-to-paste.
     let sticky = mods.is_empty() || !os::held(&mods) || dump.is_some();
@@ -124,7 +125,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let ctx = egui::Context::default();
     let sample: String = wheel.clips.iter().map(|c| format!("{}{}", c.label, c.preview)).collect();
     crate::fonts::install_for(&ctx, &sample);
-    ctx.set_visuals(egui::Visuals::dark());
+    ctx.set_visuals(if crate::brand::pal().dark { egui::Visuals::dark() } else { egui::Visuals::light() });
 
     // Lay out once, against the monitor under the pointer.
     let mut screen = os::probe();
@@ -326,7 +327,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(path) = &dump {
                 // render test: save one settled frame and leave without pasting
                 if matches!(wheel.phase, Phase::Open) && wheel.phase_start.elapsed() >= Duration::from_millis(650) {
-                    let rgba: Vec<u8> = bgra.chunks(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+                    let rgba = super::straight_rgba(&bgra);
                     let _ = image::save_buffer(path, &rgba, pw as u32, ph as u32, image::ColorType::Rgba8);
                     break None;
                 }

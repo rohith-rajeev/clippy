@@ -38,6 +38,7 @@ pub fn first_run_setup() {
     }
     Config::write_default_if_missing();
     let cfg = Config::load();
+    brand::set_theme(&cfg.theme);
     if platform_install(&cfg).is_ok() {
         config::ensure_private_dir(&config::data_dir());
         let _ = std::fs::write(&marker, exe());
@@ -47,6 +48,7 @@ pub fn first_run_setup() {
 pub fn install() -> Result<(), Box<dyn std::error::Error>> {
     Config::write_default_if_missing();
     let cfg = Config::load();
+    brand::set_theme(&cfg.theme);
     println!("Installing {} …", brand::NAME);
     platform_install(&cfg)?;
     // a packaged first launch won't need to repeat this
@@ -88,8 +90,71 @@ fn data_home() -> PathBuf {
     std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/share"))
 }
 
+/// The launcher icons, in the current theme's colours.
 #[cfg(target_os = "linux")]
-const LOGO_SVG: &str = include_str!("../assets/logo.svg");
+fn write_icons() -> std::io::Result<()> {
+    let icon_root = data_home().join("icons/hicolor");
+    for s in [32u32, 64, 128, 256, 512] {
+        let dir = icon_root.join(format!("{s}x{s}/apps"));
+        std::fs::create_dir_all(&dir)?;
+        image::save_buffer(dir.join("clippy.png"), &brand::pal().logo_rgba(s), s, s, image::ColorType::Rgba8).map_err(std::io::Error::other)?;
+    }
+    let scalable = icon_root.join("scalable/apps");
+    std::fs::create_dir_all(&scalable)?;
+    std::fs::write(scalable.join("clippy.svg"), brand::pal().logo_svg())?;
+    refresh_icon_cache(&icon_root);
+    Ok(())
+}
+
+/// After a theme change: recolour the app icon where Clippy installed one –
+/// the launcher icons on Linux, the Start menu shortcut on Windows. (macOS:
+/// the Dock shows the window's icon while Clippy is open; Clippy.app's own
+/// icon stays, as changing it would break the app's signature.)
+pub fn apply_theme_icons() {
+    #[cfg(target_os = "linux")]
+    if data_home().join("icons/hicolor/128x128/apps/clippy.png").exists() {
+        if let Err(e) = write_icons() {
+            eprintln!("clippy: couldn't update the icon: {e}");
+        }
+    }
+    #[cfg(windows)]
+    if start_menu_link().exists() {
+        set_link_icon();
+    }
+}
+
+/// Point the Start menu shortcut at the theme's icon (a file per theme, so
+/// Explorer's icon cache can't show a stale one).
+#[cfg(windows)]
+fn set_link_icon() {
+    let dir = config::data_dir();
+    config::ensure_private_dir(&dir);
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for f in rd.flatten() {
+            let name = f.file_name().to_string_lossy().into_owned();
+            if name.starts_with("icon-") && name.ends_with(".ico") {
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
+    }
+    let t = brand::pal();
+    let location = if t.id == brand::THEMES[0].id {
+        format!("{},0", exe()) // the icon built into clippy.exe
+    } else {
+        let ico = dir.join(format!("icon-{}.ico", t.id));
+        if std::fs::write(&ico, t.logo_ico()).is_err() {
+            return;
+        }
+        format!("{},0", ico.display())
+    };
+    let q = |s: &str| s.replace('\'', "''");
+    let ps = format!(
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.IconLocation='{}'; $s.Save()",
+        q(&start_menu_link().display().to_string()),
+        q(&location)
+    );
+    let _ = crate::sys::quiet(&mut Command::new("powershell")).args(["-NoProfile", "-NonInteractive", "-Command", &ps]).output();
+}
 
 /// Make GTK / GNOME Shell see newly added icons.
 ///
@@ -250,17 +315,8 @@ fn set_gnome_bindings(list: &[String]) {
 
 #[cfg(target_os = "linux")]
 fn platform_install(cfg: &Config) -> Result<(), Box<dyn std::error::Error>> {
-    // icons
-    let icon_root = data_home().join("icons/hicolor");
-    for s in [32u32, 64, 128, 256, 512] {
-        let dir = icon_root.join(format!("{s}x{s}/apps"));
-        std::fs::create_dir_all(&dir)?;
-        image::save_buffer(dir.join("clippy.png"), &brand::logo_rgba(s), s, s, image::ColorType::Rgba8)?;
-    }
-    let scalable = icon_root.join("scalable/apps");
-    std::fs::create_dir_all(&scalable)?;
-    std::fs::write(scalable.join("clippy.svg"), LOGO_SVG)?;
-    refresh_icon_cache(&icon_root);
+    // icons, in the theme's colours
+    write_icons()?;
     println!("  • icon installed");
 
     // launcher (opens the picker) + autostart (daemon)
@@ -446,6 +502,9 @@ fn platform_install(cfg: &Config) -> Result<(), Box<dyn std::error::Error>> {
         .output()
         .is_ok_and(|o| o.status.success());
     if ok {
+        if brand::pal().id != brand::THEMES[0].id {
+            set_link_icon();
+        }
         println!("  • Start menu: Clippy");
     }
     println!("  • hotkey {}", crate::hotkey::display(&cfg.hotkey));

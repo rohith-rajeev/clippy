@@ -31,6 +31,8 @@ pub struct Config {
     pub bulk_delimiter: String,
     /// Look for new versions in the background (at most every few hours).
     pub check_updates: bool,
+    /// Colour theme: violet, graphite, midnight, sage, ember, paper, mono, mono-light.
+    pub theme: String,
 }
 
 impl Default for Config {
@@ -63,6 +65,7 @@ impl Default for Config {
             wheel_sound: true,
             check_updates: true,
             bulk_delimiter: "\\n".into(),
+            theme: "violet".into(),
         }
     }
 }
@@ -93,6 +96,7 @@ impl Config {
                 "wheel_sound" => cfg.wheel_sound = b(),
                 "check_updates" => cfg.check_updates = b(),
                 "bulk_delimiter" => cfg.bulk_delimiter = v.to_string(),
+                "theme" => cfg.theme = v.to_lowercase(),
                 _ => eprintln!("clippy: unknown config key '{k}'"),
             }
         }
@@ -129,6 +133,8 @@ impl Config {
             "# Clippy configuration. The hotkey and pin can also be changed in the Clippy window (gear icon).\n\
              # Run `clippy restart` after editing other settings by hand.\n\
              hotkey = {}\n\
+             # colours: violet, graphite, midnight, sage, ember, paper, mono, mono-light\n\
+             theme = {}\n\
              # clip wheel: hold the modifier, tap the key, scroll, release to paste\n\
              wheel_hotkey = {}\n\
              wheel_sound = {}\n\
@@ -144,7 +150,7 @@ impl Config {
              images = {}\n\
              ignore_secrets = {}\n\
              check_updates = {}\n",
-            self.hotkey, self.wheel_hotkey, self.wheel_sound, self.bulk_delimiter, self.always_on_top, self.max_items, self.auto_paste, self.paste_keys,
+            self.hotkey, self.theme, self.wheel_hotkey, self.wheel_sound, self.bulk_delimiter, self.always_on_top, self.max_items, self.auto_paste, self.paste_keys,
             self.paste_delay_ms, self.max_text_bytes, self.images, self.ignore_secrets, self.check_updates
         );
         std::fs::create_dir_all(config_dir())?;

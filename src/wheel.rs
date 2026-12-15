@@ -21,7 +21,7 @@ mod imp {
     use std::f32::consts::{FRAC_PI_2, TAU};
     use std::time::{Duration, Instant};
 
-    use crate::brand::{self, color};
+    use crate::brand::pal;
     use crate::config::{self, Config};
     use crate::ipc::{self, Request};
     use crate::store::{self, Entry, Kind};
@@ -342,7 +342,7 @@ mod imp {
                 let px = (48.0 * ctx.pixels_per_point()).round() as u32;
                 self.logo = Some(ctx.load_texture(
                     "logo",
-                    egui::ColorImage::from_rgba_unmultiplied([px as usize, px as usize], &brand::logo_rgba(px)),
+                    egui::ColorImage::from_rgba_unmultiplied([px as usize, px as usize], &pal().logo_rgba(px)),
                     egui::TextureOptions::LINEAR,
                 ));
             }
@@ -359,8 +359,8 @@ mod imp {
             let (r_out, r_in) = (R_OUT * s, R_IN * s);
 
             // soft shadow / halo
-            p.circle_filled(center, r_out + 8.0 * s, fade(rgba(color::INK, 215)));
-            p.circle_stroke(center, r_out + 6.0 * s, Stroke::new(2.0, fade(rgba(color::VIOLET, 90))));
+            p.circle_filled(center, r_out + 8.0 * s, fade(rgba(pal().bg, 215)));
+            p.circle_stroke(center, r_out + 6.0 * s, Stroke::new(2.0, fade(rgba(pal().primary, 90))));
 
             // Fit each label to the room its own slice really has (the slice's
             // shape, not a fixed width), by measured width: CJK and emoji are
@@ -395,14 +395,14 @@ mod imp {
                 let pop = if selected { 12.0 * s } else { 0.0 };
                 let (a0, a1) = (mid - step / 2.0 + gap, mid + step / 2.0 - gap);
                 let pts = sector(center, r_in + 4.0 * s, r_out + pop, a0, a1);
-                let fill = if trashing.is_some() { rgb(CORAL) } else if selected { rgb(color::VIOLET) } else { rgba(color::SURFACE, 238) };
+                let fill = if trashing.is_some() { rgb(pal().danger) } else if selected { rgb(pal().primary) } else { rgba(pal().surface, 238) };
                 fill_polygon(p, &pts, fade(fill));
-                let edge = if trashing.is_some() { rgb(CORAL_LIGHT) } else if selected { rgb(color::TEAL) } else { rgba(color::VIOLET, 80) };
+                let edge = if trashing.is_some() { rgb(pal().danger_soft) } else if selected { rgb(pal().accent) } else { rgba(pal().primary, 80) };
                 p.add(Shape::Path(PathShape::closed_line(pts, Stroke::new(if selected { 2.0 } else { 1.0 }, fade(edge)))));
                 if selected {
                     // accent arc on the outer rim
                     let arc = arc_points(center, r_out + pop + 5.0 * s, a0 + 0.04, a1 - 0.04);
-                    let rim = if trashing.is_some() { CORAL_LIGHT } else { color::TEAL };
+                    let rim = if trashing.is_some() { pal().danger_soft } else { pal().accent };
                     p.add(Shape::line(arc, Stroke::new(3.0, fade(rgb(rim)))));
                 }
                 if s > 0.8 {
@@ -414,14 +414,14 @@ mod imp {
                         Align2::CENTER_CENTER,
                         num,
                         FontId::monospace(if radial { 9.5 } else { 11.0 } * fs),
-                        (if trashing.is_some() { Color32::WHITE } else if selected { rgb(color::TEAL) } else { rgb(color::MUTED) }).gamma_multiply(ta),
+                        (if trashing.is_some() { Color32::WHITE } else if selected { rgba(pal().on_primary, 190) } else { rgb(pal().muted) }).gamma_multiply(ta),
                     );
                     if let Some((_, since)) = trashing {
                         let at = center + dir * label_r(pop);
                         trash_badge(p, at, since.elapsed().as_secs_f32() * 1000.0, ta, 1.0);
                     } else if let Some(c) = self.clips.get(i) {
-                        let col = if selected { Color32::WHITE } else { rgb(color::TEXT) };
-                        let col = if c.image.is_some() { if selected { Color32::WHITE } else { rgb(color::TEAL) } } else { col };
+                        let col = if selected { rgb(pal().on_primary) } else { rgb(pal().text) };
+                        let col = if c.image.is_some() { if selected { rgb(pal().on_primary) } else { rgb(pal().accent) } } else { col };
                         let text = c.fitted.as_ref().map(|(_, t)| t.clone()).unwrap_or_else(|| c.label.clone());
                         let at = center + dir * (places[i].1 * s + pop * 0.5);
                         if radial {
@@ -444,30 +444,30 @@ mod imp {
 
             // hub: logo + position – or, aimed at with the right button, "clear all"
             if let Some((_, since)) = self.trash.filter(|(t, _)| *t == HUB) {
-                p.circle_filled(center, r_in, fade(rgb(CORAL)));
-                p.circle_stroke(center, r_in, Stroke::new(2.0, fade(rgb(CORAL_LIGHT))));
-                p.circle_stroke(center, r_in + 5.0 * s, Stroke::new(3.0, fade(rgb(CORAL_LIGHT))));
+                p.circle_filled(center, r_in, fade(rgb(pal().danger)));
+                p.circle_stroke(center, r_in, Stroke::new(2.0, fade(rgb(pal().danger_soft))));
+                p.circle_stroke(center, r_in + 5.0 * s, Stroke::new(3.0, fade(rgb(pal().danger_soft))));
                 trash_badge(p, center - Vec2::new(0.0, 8.0 * s), since.elapsed().as_secs_f32() * 1000.0, alpha, 1.35);
                 p.text(center + Vec2::new(0.0, 27.0 * s), Align2::CENTER_CENTER, "clear all", FontId::proportional(11.5 * s.max(0.5)), fade(Color32::WHITE));
                 return self.draw_card(ui, s, alpha);
             }
             if self.bulk == Some(true) {
                 // middle button held on the logo: "paste all"
-                p.circle_filled(center, r_in, fade(rgb(color::TEAL)));
-                p.circle_stroke(center, r_in + 5.0 * s, Stroke::new(3.0, fade(rgb(color::TEAL).gamma_multiply(0.6))));
-                stack_icon(p, center - Vec2::new(0.0, 9.0 * s), s, fade(rgb(color::INK)));
-                p.text(center + Vec2::new(0.0, 25.0 * s), Align2::CENTER_CENTER, "paste all", FontId::proportional(12.0 * s.max(0.5)), fade(rgb(color::INK)));
+                p.circle_filled(center, r_in, fade(rgb(pal().accent)));
+                p.circle_stroke(center, r_in + 5.0 * s, Stroke::new(3.0, fade(rgb(pal().accent).gamma_multiply(0.6))));
+                stack_icon(p, center - Vec2::new(0.0, 9.0 * s), s, fade(rgb(pal().bg)));
+                p.text(center + Vec2::new(0.0, 25.0 * s), Align2::CENTER_CENTER, "paste all", FontId::proportional(12.0 * s.max(0.5)), fade(rgb(pal().bg)));
                 return self.draw_card(ui, s, alpha);
             }
-            p.circle_filled(center, r_in, fade(rgb(color::INK)));
-            p.circle_stroke(center, r_in, Stroke::new(2.0, fade(rgb(color::VIOLET))));
+            p.circle_filled(center, r_in, fade(rgb(pal().bg)));
+            p.circle_stroke(center, r_in, Stroke::new(2.0, fade(rgb(pal().primary))));
             if let Some(logo) = &self.logo {
                 let sz = 40.0 * s;
                 let r = Rect::from_center_size(center - Vec2::new(0.0, 10.0 * s), Vec2::splat(sz));
                 p.image(logo.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), fade(Color32::WHITE));
             }
             let pos = if self.clips.is_empty() { "empty".to_string() } else { format!("{} / {}", self.sel + 1, self.clips.len()) };
-            p.text(center + Vec2::new(0.0, 24.0 * s), Align2::CENTER_CENTER, pos, FontId::monospace(11.0 * s.max(0.5)), fade(rgb(color::TEAL)));
+            p.text(center + Vec2::new(0.0, 24.0 * s), Align2::CENTER_CENTER, pos, FontId::monospace(11.0 * s.max(0.5)), fade(rgb(pal().accent)));
             self.draw_card(ui, s, alpha);
         }
 
@@ -478,8 +478,8 @@ mod imp {
             if s > 0.6 {
                 let ca = ((s - 0.6) / 0.4).min(1.0) * alpha;
                 let card = self.lay.card;
-                p.rect_filled(card, 12, rgba(color::INK, 245).gamma_multiply(ca));
-                p.rect_stroke(card, 12, Stroke::new(1.0, rgba(color::VIOLET, 140).gamma_multiply(ca)), egui::StrokeKind::Inside);
+                p.rect_filled(card, 12, rgba(pal().bg, 245).gamma_multiply(ca));
+                p.rect_stroke(card, 12, Stroke::new(1.0, rgba(pal().primary, 140).gamma_multiply(ca)), egui::StrokeKind::Inside);
                 let inner = card.shrink(14.0);
                 let shown = self.trash.map(|(t, _)| t).unwrap_or(self.sel);
                 if self.bulk == Some(true) {
@@ -492,7 +492,7 @@ mod imp {
                     } else {
                         format!("paste all · {n} clips, oldest first · {files} with real files attached · text separated by {}", self.sep.1)
                     };
-                    p.text(inner.left_top(), Align2::LEFT_TOP, head, FontId::proportional(11.5), rgb(color::TEAL).gamma_multiply(ca));
+                    p.text(inner.left_top(), Align2::LEFT_TOP, head, FontId::proportional(11.5), rgb(pal().accent).gamma_multiply(ca));
                     let body = Rect::from_min_max(inner.left_top() + Vec2::new(0.0, 20.0), inner.right_bottom());
                     // first line of each clip, joined the way it will be pasted (tabs made visible)
                     let joined = self
@@ -509,59 +509,59 @@ mod imp {
                         .replace('\t', " ⇥ ");
                     let mut job = egui::text::LayoutJob::single_section(
                         joined,
-                        egui::TextFormat { font_id: FontId::monospace(12.5), color: rgb(color::TEXT).gamma_multiply(ca), ..Default::default() },
+                        egui::TextFormat { font_id: FontId::monospace(12.5), color: rgb(pal().text).gamma_multiply(ca), ..Default::default() },
                     );
                     job.wrap.max_width = body.width();
                     job.wrap.max_rows = 4;
                     job.wrap.break_anywhere = true;
                     job.wrap.overflow_character = Some('…');
                     let g = p.layout_job(job);
-                    p.galley(body.left_top(), g, rgb(color::TEXT));
+                    p.galley(body.left_top(), g, rgb(pal().text));
                 } else if shown == HUB {
-                    p.text(inner.left_top(), Align2::LEFT_TOP, "clear history", FontId::proportional(11.5), rgb(color::MUTED).gamma_multiply(ca));
+                    p.text(inner.left_top(), Align2::LEFT_TOP, "clear history", FontId::proportional(11.5), rgb(pal().muted).gamma_multiply(ca));
                     p.text(
                         inner.left_top() + Vec2::new(0.0, 22.0),
                         Align2::LEFT_TOP,
                         "Release to clear every clip from your history.",
                         FontId::proportional(14.0),
-                        rgb(color::TEXT).gamma_multiply(ca),
+                        rgb(pal().text).gamma_multiply(ca),
                     );
                     p.text(
                         inner.left_top() + Vec2::new(0.0, 44.0),
                         Align2::LEFT_TOP,
                         "Starred clips stay.",
                         FontId::proportional(13.0),
-                        rgb(color::TEAL).gamma_multiply(ca),
+                        rgb(pal().accent).gamma_multiply(ca),
                     );
                 } else {
                 match self.clips.get(shown) {
                     None => {
-                        p.text(inner.center(), Align2::CENTER_CENTER, "Nothing copied yet", FontId::proportional(14.0), rgb(color::MUTED).gamma_multiply(ca));
+                        p.text(inner.center(), Align2::CENTER_CENTER, "Nothing copied yet", FontId::proportional(14.0), rgb(pal().muted).gamma_multiply(ca));
                     }
                     Some(c) => {
                         let mut meta_at = inner.left_top();
                         if let Some(missing) = c.file {
                             // "📎 FILE" pill, then the details
                             let tag = if missing { format!("{} · MISSING", c.tag) } else { c.tag.clone() };
-                            let col = if missing { CORAL_LIGHT } else { color::TEAL };
-                            let g = p.layout_no_wrap(tag, FontId::proportional(10.0), rgb(color::INK));
+                            let col = if missing { pal().danger_soft } else { pal().accent };
+                            let g = p.layout_no_wrap(tag, FontId::proportional(10.0), rgb(pal().bg));
                             let pill = Rect::from_min_size(meta_at + Vec2::new(0.0, -2.0), Vec2::new(g.size().x + 28.0, 18.0));
                             p.rect_filled(pill, 9, rgb(col).gamma_multiply(ca));
-                            clip_icon(p, Pos2::new(pill.left() + 10.5, pill.center().y), 15.0, rgb(color::INK).gamma_multiply(ca));
-                            p.galley(Pos2::new(pill.left() + 20.0, pill.center().y - g.size().y / 2.0), g, rgb(color::INK).gamma_multiply(ca));
+                            clip_icon(p, Pos2::new(pill.left() + 10.5, pill.center().y), 15.0, rgb(pal().bg).gamma_multiply(ca));
+                            p.galley(Pos2::new(pill.left() + 20.0, pill.center().y - g.size().y / 2.0), g, rgb(pal().bg).gamma_multiply(ca));
                             meta_at.x = pill.right() + 8.0;
                         }
                         // one line, elided – long folder paths never spill off the card
                         let mut job = egui::text::LayoutJob::single_section(
                             c.meta.clone(),
-                            egui::TextFormat { font_id: FontId::proportional(11.5), color: rgb(color::MUTED).gamma_multiply(ca), ..Default::default() },
+                            egui::TextFormat { font_id: FontId::proportional(11.5), color: rgb(pal().muted).gamma_multiply(ca), ..Default::default() },
                         );
                         job.wrap.max_width = (inner.right() - meta_at.x).max(10.0);
                         job.wrap.max_rows = 1;
                         job.wrap.break_anywhere = true;
                         job.wrap.overflow_character = Some('…');
                         let g = p.layout_job(job);
-                        p.galley(meta_at, g, rgb(color::MUTED));
+                        p.galley(meta_at, g, rgb(pal().muted));
                         let body = Rect::from_min_max(inner.left_top() + Vec2::new(0.0, 20.0), inner.right_bottom());
                         if let Some(info) = &c.image {
                             if self.thumb.as_ref().map(|(id, _)| *id) != Some(c.id) {
@@ -579,32 +579,32 @@ mod imp {
                         } else {
                             let mut job = egui::text::LayoutJob::single_section(
                                 c.preview.clone(),
-                                egui::TextFormat { font_id: FontId::monospace(12.5), color: rgb(color::TEXT).gamma_multiply(ca), ..Default::default() },
+                                egui::TextFormat { font_id: FontId::monospace(12.5), color: rgb(pal().text).gamma_multiply(ca), ..Default::default() },
                             );
                             job.wrap.max_width = body.width();
                             job.wrap.max_rows = 4;
                             job.wrap.break_anywhere = true;
                             job.wrap.overflow_character = Some('…');
                             let g = p.layout_job(job);
-                            p.galley(body.left_top(), g, rgb(color::TEXT));
+                            p.galley(body.left_top(), g, rgb(pal().text));
                         }
                     }
                 }
                 }
                 let (hint, hint_col) = if self.bulk == Some(true) {
-                    ("release to paste them all · move off the logo to cancel", color::TEAL)
+                    ("release to paste them all · move off the logo to cancel", pal().accent)
                 } else if self.bulk == Some(false) {
-                    ("release on the logo to paste all", color::MUTED)
+                    ("release on the logo to paste all", pal().muted)
                 } else if self.trash.is_some_and(|(t, _)| t == HUB) {
-                    ("release to clear the history · move off the logo to keep it", CORAL_LIGHT)
+                    ("release to clear the history · move off the logo to keep it", pal().danger_soft)
                 } else if self.trash.is_some() {
-                    ("release to delete this clip · move off the ring to keep it", CORAL_LIGHT)
+                    ("release to delete this clip · move off the ring to keep it", pal().danger_soft)
                 } else if self.trash_held {
-                    ("release here to keep it", color::MUTED)
+                    ("release here to keep it", pal().muted)
                 } else if self.sticky {
-                    ("click or Enter to paste · right-click deletes · middle-click the logo pastes all", color::MUTED)
+                    ("click or Enter to paste · right-click deletes · middle-click the logo pastes all", pal().muted)
                 } else {
-                    ("release Alt to paste · right-click deletes · middle-click the logo pastes all", color::MUTED)
+                    ("release Alt to paste · right-click deletes · middle-click the logo pastes all", pal().muted)
                 };
                 p.text(Pos2::new(card.center().x, card.bottom() + 16.0), Align2::CENTER_CENTER, hint, FontId::proportional(11.5), rgb(hint_col).gamma_multiply(ca));
             }
@@ -675,8 +675,6 @@ mod imp {
 
     /// Trash target meaning the hub: clear the whole history.
     const HUB: usize = usize::MAX;
-    const CORAL: [u8; 3] = [0xF2, 0x5C, 0x7A];
-    const CORAL_LIGHT: [u8; 3] = [0xFF, 0x9A, 0xAE];
 
     /// Three stacked cards: "all your clips".
     fn stack_icon(p: &egui::Painter, c: Pos2, s: f32, col: Color32) {
@@ -695,10 +693,21 @@ mod imp {
 
     /// Round tag with a paperclip, marking a slice that holds real files.
     fn file_badge(p: &egui::Painter, at: Pos2, r: f32, missing: bool, alpha: f32) {
-        let fill = if missing { rgb(color::MUTED) } else { rgb(color::TEAL) };
+        let fill = if missing { rgb(pal().muted) } else { rgb(pal().accent) };
         p.circle_filled(at, r, fill.gamma_multiply(alpha));
-        p.circle_stroke(at, r, Stroke::new(1.5, rgb(color::INK).gamma_multiply(alpha)));
-        clip_icon(p, at, r * 1.55, rgb(color::INK).gamma_multiply(alpha));
+        p.circle_stroke(at, r, Stroke::new(1.5, rgb(pal().bg).gamma_multiply(alpha)));
+        clip_icon(p, at, r * 1.55, rgb(pal().bg).gamma_multiply(alpha));
+    }
+
+    /// A frame (premultiplied BGRA) as straight-alpha RGBA, for saving as PNG.
+    pub(super) fn straight_rgba(bgra: &[u8]) -> Vec<u8> {
+        bgra.chunks(4)
+            .flat_map(|p| {
+                let a = p[3] as u32;
+                let un = |v: u8| if a == 0 { 0 } else { ((v as u32 * 255 + a / 2) / a).min(255) as u8 };
+                [un(p[2]), un(p[1]), un(p[0]), p[3]]
+            })
+            .collect()
     }
 
     fn trash_badge(p: &egui::Painter, at: Pos2, ms: f32, alpha: f32, size: f32) {
@@ -709,7 +718,7 @@ mod imp {
         p.circle_filled(at, r, Color32::WHITE.gamma_multiply(alpha));
         let (sin, cos) = wiggle.sin_cos();
         let pt = |x: f32, y: f32| at + Vec2::new(x * cos - y * sin, x * sin + y * cos) * k;
-        let ink = rgb(CORAL).gamma_multiply(alpha);
+        let ink = rgb(pal().danger).gamma_multiply(alpha);
         // lid + handle
         p.line_segment([pt(-6.5, -4.5), pt(6.5, -4.5)], Stroke::new(2.0 * k, ink));
         p.line_segment([pt(-2.2, -7.0), pt(2.2, -7.0)], Stroke::new(2.0 * k, ink));
@@ -1212,6 +1221,7 @@ mod imp {
         crate::ensure_daemon();
         let entries = ipc::request(&Request::List { preview_bytes: Some(2048) })?.entries.unwrap_or_default();
         let cfg = Config::load();
+        crate::brand::set_theme(&cfg.theme);
         let mods = modifier_keycodes(&cfg.wheel_hotkey);
 
         let sound = crate::sound::Sound::start(cfg.wheel_sound);
@@ -1253,7 +1263,7 @@ mod imp {
         let ctx = egui::Context::default();
         let sample: String = wheel.clips.iter().map(|c| format!("{}{}", c.label, c.preview)).collect();
         crate::fonts::install_for(&ctx, &sample);
-        ctx.set_visuals(egui::Visuals::dark());
+        ctx.set_visuals(if pal().dark { egui::Visuals::dark() } else { egui::Visuals::light() });
         let mut raster: Option<Raster> = None;
 
         // Pointer position in (window, root) coordinates, known once our window is under it.
@@ -1605,7 +1615,7 @@ mod imp {
                         None => matches!(wheel.phase, Phase::Open) && wheel.phase_start.elapsed() >= Duration::from_millis(650),
                     };
                     if due {
-                        let rgba: Vec<u8> = bgra.chunks(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+                        let rgba = straight_rgba(&bgra);
                         let _ = image::save_buffer(path, &rgba, cw as u32, ch as u32, image::ColorType::Rgba8);
                         break None;
                     }
