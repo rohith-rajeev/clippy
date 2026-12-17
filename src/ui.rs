@@ -1367,9 +1367,16 @@ impl Picker {
             };
         }
         let heart = icon_button(ui, btn(3.0), "sponsor", false, heart_coin).on_hover_text("Support Clippy");
-        if heart.clicked() {
-            open_url(brand::SPONSOR_URL);
-        }
+        // a small menu under the heart: two ways to chip in, each opens in the browser
+        egui::Popup::menu(&heart).align(egui::RectAlign::BOTTOM_END).show(|ui| {
+            ui.set_min_width(200.0);
+            if ui.button("Buy me a coffee").clicked() {
+                open_url(brand::COFFEE_URL);
+            }
+            if ui.button("Become a GitHub sponsor").clicked() {
+                open_url(brand::SPONSOR_URL);
+            }
+        });
         if self.settings.is_some() {
             return;
         }

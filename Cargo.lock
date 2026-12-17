@@ -278,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "clippy"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "arboard",
  "eframe",

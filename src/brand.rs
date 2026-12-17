@@ -7,9 +7,9 @@
 pub const NAME: &str = "Clippy";
 pub const TAGLINE: &str = "clipboard history at the speed of thought";
 
-/// Where the heart button in the window header goes. One link for every way to
-/// chip in: add Buy Me a Coffee later as a button on this page, not as a second icon.
+/// The two ways to chip in, offered by the heart button in the window header.
 pub const SPONSOR_URL: &str = "https://github.com/sponsors/rohith-rajeev";
+pub const COFFEE_URL: &str = "https://buymeacoffee.com/rohithr";
 
 /// RGB triples – keep in sync with assets/logo.svg and README.
 pub mod color {
