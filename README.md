@@ -27,7 +27,7 @@ you copy and pastes any of it back in a few keystrokes.
 
 ## Install
 
-Current version: **1.4.0**. Every download is on the
+Current version: **1.4.1**. Every download is on the
 [releases page](https://github.com/rohith-rajeev/clippy/releases/latest).
 
 ### Any Linux or Mac: one line

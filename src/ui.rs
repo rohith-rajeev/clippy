@@ -421,6 +421,29 @@ fn trash_can(p: &egui::Painter, c: Pos2, col: Color32) {
     p.line_segment([c + Vec2::new(1.6, -1.5), c + Vec2::new(1.4, 4.0)], Stroke::new(1.3, col));
 }
 
+/// Heart with a little coin at its corner: "support Clippy".
+fn heart_coin(p: &egui::Painter, c: Pos2, col: Color32) {
+    // heart outline from the classic parametric curve, centred a bit up-left to leave room for the coin
+    let h = c + Vec2::new(-1.2, -1.0);
+    let pts: Vec<Pos2> = (0..40)
+        .map(|i| {
+            let t = i as f32 * std::f32::consts::TAU / 40.0;
+            let x = 16.0 * t.sin().powi(3);
+            let y = -(13.0 * t.cos() - 5.0 * (2.0 * t).cos() - 2.0 * (3.0 * t).cos() - (4.0 * t).cos());
+            h + Vec2::new(x, y) * 0.5
+        })
+        .collect();
+    // separate segments, not one closed path: the path joiner spikes at the heart's sharp tip and cusp
+    for i in 0..pts.len() {
+        p.line_segment([pts[i], pts[(i + 1) % pts.len()]], Stroke::new(1.8, col));
+    }
+    // coin: gap ring in the window colour, gold disc, small rim
+    let k = c + Vec2::new(5.2, 5.0);
+    p.circle_filled(k, 6.0, rgb(pal().bg));
+    p.circle_filled(k, 4.8, rgb(pal().star));
+    p.circle_stroke(k, 2.7, Stroke::new(1.0, rgba(pal().bg, 150)));
+}
+
 /// Gear icon.
 fn gear(p: &egui::Painter, c: Pos2, col: Color32) {
     for i in 0..8 {
@@ -1329,10 +1352,14 @@ impl Picker {
                 None => Some(Settings::load()),
             };
         }
+        let heart = icon_button(ui, btn(3.0), "sponsor", false, heart_coin).on_hover_text("Support Clippy");
+        if heart.clicked() {
+            open_url(brand::SPONSOR_URL);
+        }
         if self.settings.is_some() {
             return;
         }
-        let trash_r = btn(3.0);
+        let trash_r = btn(4.0);
         let clear = icon_button(ui, trash_r, "clear", self.confirm_clear, trash_can)
             .on_hover_text(format!("Clear history ({}+Shift+D) – starred clips stay", if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" }));
         if clear.clicked() {
