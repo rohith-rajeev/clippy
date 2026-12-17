@@ -8,6 +8,8 @@ A tiny, native clipboard manager for Linux, macOS and Windows: one hotkey, type,
 
 <p align="center"><img src="assets/screenshot.png" width="620" alt="Clippy picker"></p>
 
+https://github.com/user-attachments/assets/119ddfd6-7875-4dd4-b432-b02ea0285f5b
+
 ---
 
 ## Why
