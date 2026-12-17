@@ -329,6 +329,8 @@ impl Editor {
 struct Settings {
     editors: [Editor; 2],
     wheel_sound: bool,
+    /// How many clips the clip wheel shows.
+    wheel_items: usize,
     /// "Paste all" separator, in config notation (`\n`, `\t`, `, `…).
     bulk: String,
     check_updates: bool,
@@ -337,7 +339,7 @@ struct Settings {
 impl Settings {
     fn load() -> Self {
         let cfg = Config::load();
-        Self { editors: [Editor::new(&cfg.hotkey), Editor::new(&cfg.wheel_hotkey)], wheel_sound: cfg.wheel_sound, bulk: cfg.bulk_delimiter, check_updates: cfg.check_updates }
+        Self { editors: [Editor::new(&cfg.hotkey), Editor::new(&cfg.wheel_hotkey)], wheel_sound: cfg.wheel_sound, wheel_items: cfg.wheel_items, bulk: cfg.bulk_delimiter, check_updates: cfg.check_updates }
     }
 }
 
@@ -1136,6 +1138,7 @@ impl Picker {
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 5.0);
             let [picker, wheel] = &mut st.editors;
             let wheel_sound = &mut st.wheel_sound;
+            let wheel_items = &mut st.wheel_items;
             let bulk = &mut st.bulk;
             let check_updates = &mut st.check_updates;
             egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
@@ -1157,7 +1160,7 @@ impl Picker {
                     section(
                         ui,
                         "Clip wheel",
-                        "Hold the modifier and tap the key: a wheel of your latest clips (up to 20) appears at the cursor. Scroll, then release to paste.",
+                        "Hold the modifier and tap the key: a wheel of your latest clips appears at the cursor. Scroll, then release to paste.",
                     );
                     shortcut_editor(ui, wheel, hotkey::Shortcut::Wheel);
                     ui.add_space(6.0);
@@ -1180,6 +1183,17 @@ impl Picker {
                             }
                         }
                         ui.label(egui::RichText::new(if *wheel_sound { "Tick sound as the selection moves" } else { "Silent" }).size(13.0));
+                    });
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        let slider = ui.add(egui::Slider::new(wheel_items, crate::config::WHEEL_MIN..=crate::config::WHEEL_MAX).show_value(false));
+                        // save once the drag ends (or on a keyboard / click change), not on every frame
+                        if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
+                            let mut cfg = Config::load();
+                            cfg.wheel_items = *wheel_items;
+                            let _ = cfg.save();
+                        }
+                        ui.label(egui::RichText::new(format!("Show the latest {} clips on the wheel", *wheel_items)).size(13.0));
                     });
                 });
                 ui.add_space(8.0);

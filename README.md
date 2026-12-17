@@ -27,7 +27,7 @@ you copy and pastes any of it back in a few keystrokes.
 
 ## Install
 
-Current version: **1.4.1**. Every download is on the
+Current version: **1.4.2**. Every download is on the
 [releases page](https://github.com/rohith-rajeev/clippy/releases/latest).
 
 ### Any Linux or Mac: one line
@@ -153,7 +153,7 @@ terminals and GUI apps alike. You can change it with `paste_keys`.
 <p align="center"><img src="assets/screenshot-wheel.png" width="360" alt="Clippy clip wheel"></p>
 
 Like switching weapons mid-game: **hold <kbd>Alt</kbd>, tap <kbd>`</kbd>** and a
-ring of your latest clips (up to 20) pops out at the mouse cursor.
+ring of your latest clips (10 by default, up to 20 – you choose in Settings) pops out at the mouse cursor.
 
 - **Scroll** (or point at a slice) to choose. Each step plays a soft pulse
   whose pitch rises around the ring, so you can hear where you are.
@@ -264,6 +264,7 @@ hotkey = super+shift+v        # macOS: cmd+shift+v, Windows: ctrl+alt+v (or set 
 theme = violet                # graphite, midnight, sage, ember, paper, mono, mono-light (or pick in the app)
 wheel_hotkey = alt+backquote  # clip wheel: hold Alt, tap `, scroll, release
 wheel_sound = true            # soft tick while scrolling the wheel
+wheel_items = 10            # how many latest clips the wheel shows: 3 to 20 (or use the slider in Settings)
 bulk_delimiter = "\n"         # "paste all" separator: \n, \t, \s, or any text
 always_on_top = false         # pinned window (or click the pin in the app)
 max_items = 300               # pinned items don't count against this

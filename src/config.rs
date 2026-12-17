@@ -2,6 +2,12 @@
 
 use std::path::PathBuf;
 
+/// The clip wheel shows this many clips unless told otherwise, at least
+/// `WHEEL_MIN` and at most `WHEEL_MAX` (the ring gets crowded past that).
+pub const WHEEL_DEFAULT: usize = 10;
+pub const WHEEL_MIN: usize = 3;
+pub const WHEEL_MAX: usize = 20;
+
 #[derive(Debug, Clone)]
 pub struct Config {
     /// Global hotkey, e.g. `super+shift+v` / `cmd+shift+v`.
@@ -10,6 +16,8 @@ pub struct Config {
     pub wheel_hotkey: String,
     /// History length (pinned items are never evicted).
     pub max_items: usize,
+    /// How many of the latest clips the clip wheel shows (`WHEEL_MIN..=WHEEL_MAX`).
+    pub wheel_items: usize,
     /// Simulate the paste keystroke after picking an item.
     pub auto_paste: bool,
     /// Keystroke used to paste: `shift+insert`, `ctrl+v`, `ctrl+shift+v`, `cmd+v`.
@@ -48,6 +56,7 @@ impl Default for Config {
             .into(),
             wheel_hotkey: "alt+backquote".into(),
             max_items: 300,
+            wheel_items: WHEEL_DEFAULT,
             auto_paste: true,
             paste_keys: if cfg!(target_os = "macos") {
                 "cmd+v"
@@ -86,6 +95,7 @@ impl Config {
                 "hotkey" => cfg.hotkey = v.to_lowercase(),
                 "wheel_hotkey" => cfg.wheel_hotkey = v.to_lowercase(),
                 "max_items" => cfg.max_items = v.parse().unwrap_or(cfg.max_items).max(1),
+                "wheel_items" => cfg.wheel_items = v.parse().unwrap_or(cfg.wheel_items).clamp(WHEEL_MIN, WHEEL_MAX),
                 "auto_paste" => cfg.auto_paste = b(),
                 "paste_keys" => cfg.paste_keys = v.to_lowercase(),
                 "paste_delay_ms" => cfg.paste_delay_ms = v.parse().unwrap_or(cfg.paste_delay_ms),
@@ -138,6 +148,8 @@ impl Config {
              # clip wheel: hold the modifier, tap the key, scroll, release to paste\n\
              wheel_hotkey = {}\n\
              wheel_sound = {}\n\
+             # how many of your latest clips the wheel shows ({}-{})\n\
+             wheel_items = {}\n\
              # \"paste all\" separator: \\n new line, \\t tab, or any text (quoted)\n\
              bulk_delimiter = \"{}\"\n\
              always_on_top = {}\n\
@@ -150,7 +162,7 @@ impl Config {
              images = {}\n\
              ignore_secrets = {}\n\
              check_updates = {}\n",
-            self.hotkey, self.theme, self.wheel_hotkey, self.wheel_sound, self.bulk_delimiter, self.always_on_top, self.max_items, self.auto_paste, self.paste_keys,
+            self.hotkey, self.theme, self.wheel_hotkey, self.wheel_sound, WHEEL_MIN, WHEEL_MAX, self.wheel_items.clamp(WHEEL_MIN, WHEEL_MAX), self.bulk_delimiter, self.always_on_top, self.max_items, self.auto_paste, self.paste_keys,
             self.paste_delay_ms, self.max_text_bytes, self.images, self.ignore_secrets, self.check_updates
         );
         std::fs::create_dir_all(config_dir())?;
@@ -337,6 +349,17 @@ pub fn unescape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::unescape;
+
+    #[test]
+    fn wheel_size_defaults_to_ten_and_stays_in_range() {
+        use super::{Config, WHEEL_DEFAULT, WHEEL_MAX, WHEEL_MIN};
+        assert_eq!(Config::default().wheel_items, 10);
+        assert!((WHEEL_MIN..=WHEEL_MAX).contains(&WHEEL_DEFAULT));
+        assert_eq!(WHEEL_MAX, 20);
+        // out-of-range values (a hand-edited config) are pulled back in
+        assert_eq!(0usize.clamp(WHEEL_MIN, WHEEL_MAX), WHEEL_MIN);
+        assert_eq!(99usize.clamp(WHEEL_MIN, WHEEL_MAX), 20);
+    }
 
     #[test]
     fn delimiters() {

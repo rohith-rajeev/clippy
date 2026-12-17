@@ -1,4 +1,4 @@
-//! The clip wheel: hold Alt, tap ` – a ring of your latest clips (up to 20) appears at
+//! The clip wheel: hold Alt, tap ` – a ring of your latest clips (10 by default, up to 20) appears at
 //! the mouse cursor. Scroll (or move the mouse) to choose, release Alt to paste
 //! into the app you were in. Like switching weapons in a game.
 //!
@@ -26,7 +26,8 @@ mod imp {
     use crate::ipc::{self, Request};
     use crate::store::{self, Entry, Kind};
 
-    const MAX_ITEMS: usize = 20;
+    /// The most slices the wheel can ever have; the setting (`wheel_items`) picks how many it shows.
+    const MAX_ITEMS: usize = config::WHEEL_MAX;
     /// Above this many slices, labels run along the spokes instead of across.
     const ACROSS_MAX: usize = 10;
     // Canvas (the only region we ever repaint) and wheel geometry, in pixels.
@@ -77,7 +78,7 @@ mod imp {
     fn clips(entries: Vec<Entry>) -> Vec<Clip> {
         entries
             .into_iter()
-            .take(MAX_ITEMS)
+            .take(Config::load().wheel_items.clamp(config::WHEEL_MIN, MAX_ITEMS))
             .map(|e| {
                 let ago = {
                     let s = store::now_ms().saturating_sub(e.ts) / 1000;
