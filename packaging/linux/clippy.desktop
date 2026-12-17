@@ -2,7 +2,7 @@
 Type=Application
 Name=Clippy
 Comment=Clipboard history at the speed of thought
-Exec=clippy show
+Exec=clippy open
 Icon=clippy
 Terminal=false
 Categories=Utility;

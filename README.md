@@ -27,7 +27,7 @@ you copy and pastes any of it back in a few keystrokes.
 
 ## Install
 
-Current version: **1.3.0**. Every download is on the
+Current version: **1.4.0**. Every download is on the
 [releases page](https://github.com/rohith-rajeev/clippy/releases/latest).
 
 ### Any Linux or Mac: one line
@@ -39,9 +39,10 @@ curl -fsSL https://raw.githubusercontent.com/rohith-rajeev/clippy/main/install.s
 This picks the right build for your machine (Linux x86_64 / arm64, macOS Intel /
 Apple Silicon) and sets up autostart, the app icon, the launcher entry and the
 hotkeys. On Linux it puts `clippy` in `~/.local/bin` (no root needed). On macOS it
-installs **Clippy.app** in Applications (find it in Launchpad; to keep it in the
-Dock, right-click its Dock icon → Options → Keep in Dock) and links the `clippy`
-command to it.
+installs **Clippy.app** in Applications, opens it (no security prompts: the
+installer clears the download flag for you) and links the `clippy` command to it.
+Clippy is a regular app: it has a Dock / taskbar icon while open, so you can pin
+it (on a Mac: right-click its Dock icon → Options → Keep in Dock).
 
 ### Windows
 
@@ -84,8 +85,10 @@ Use `Clippy-aarch64.AppImage` on ARM. Keep the AppImage where it is (for example
 1. Download [Clippy-macos.dmg](https://github.com/rohith-rajeev/clippy/releases/latest/download/Clippy-macos.dmg)
    (one universal build for Intel and Apple Silicon).
 2. Open it and drag **Clippy** to **Applications**.
-3. The app isn't notarized yet, so the first time: right-click Clippy → **Open** → **Open**
-   (or run `xattr -dr com.apple.quarantine /Applications/Clippy.app`).
+3. A browser-downloaded app that Apple hasn't notarized needs one extra step the first
+   time: try to open Clippy, then *System Settings → Privacy & Security → Open Anyway*
+   (or run `xattr -dr com.apple.quarantine /Applications/Clippy.app`). The
+   [one-line install](#any-linux-or-mac-one-line) above skips this entirely.
 4. Allow Clippy in *System Settings → Privacy & Security → Accessibility* so it can paste for you.
 
 ### From source

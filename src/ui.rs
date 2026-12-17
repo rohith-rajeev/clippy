@@ -1,4 +1,8 @@
-//! The Clippy window. Two modes:
+//! The Clippy window. Three modes:
+//!
+//! * app (`clippy open`, what the launcher / Dock / Start menu start): an
+//!   ordinary window with a Dock / taskbar icon that stays open until you close
+//!   it; clicking a clip copies it. Meant to be pinned to the Dock or taskbar.
 //!
 //! * popup (default): launched by the hotkey, pick an item → it is pasted into
 //!   the app you came from and the window closes. Being a fresh process is what
@@ -36,9 +40,14 @@ fn rgba(c: [u8; 3], a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(c[0], c[1], c[2], a)
 }
 
-pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+/// `app`: the launcher window (stays open, has a Dock / taskbar entry) rather
+/// than the hotkey popup.
+pub fn run(app: bool) -> Result<(), Box<dyn std::error::Error>> {
     // Toggle: if a picker is already open, tell it to close and exit.
-    let psock = config::popup_socket_path();
+    // The hotkey popup toggles (a second press closes it). The app window has
+    // its own socket: launching it again while it is open does nothing, and the
+    // hotkey never closes it.
+    let psock = if app { config::app_socket_path() } else { config::popup_socket_path() };
     if UnixStream::connect(&psock).is_ok() {
         return Ok(());
     }
@@ -78,7 +87,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             .with_inner_size([W, H])
             .with_resizable(false)
             .with_decorations(false)
-            .with_window_level(egui::WindowLevel::AlwaysOnTop)
+            .with_window_level(if app && !pinned { egui::WindowLevel::Normal } else { egui::WindowLevel::AlwaysOnTop })
             .with_active(true)
             .with_icon(icon),
         centered: true,
@@ -90,7 +99,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         #[cfg(target_os = "macos")]
         event_loop_builder: Some(Box::new(|b| {
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
-            b.with_activation_policy(ActivationPolicy::Accessory);
+            // the app window is a regular app (Dock icon, can be kept in the
+            // Dock); the hotkey popup stays out of the Dock
+            b.with_activation_policy(if app { ActivationPolicy::Regular } else { ActivationPolicy::Accessory });
         })),
         ..Default::default()
     };
@@ -110,7 +121,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 std::thread::spawn(move || {
                     for mut conn in listener.incoming().flatten() {
                         let _ = conn.read(&mut [0u8; 1]);
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        if !app {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
                         ctx.request_repaint();
                     }
                 });
@@ -135,7 +148,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 });
             }
-            Ok(Box::new(Picker::new(&cc.egui_ctx, entries, pinned, on_wayland, relaunch_flag, incoming)))
+            Ok(Box::new(Picker::new(&cc.egui_ctx, entries, pinned, app, on_wayland, relaunch_flag, incoming)))
         }),
     );
     let _ = std::fs::remove_file(&psock);
@@ -144,13 +157,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("clippy: OpenGL failed ({}) – switching to Direct3D", result.as_ref().err().map(|e| e.to_string()).unwrap_or_default());
         config::ensure_private_dir(&config::data_dir());
         let _ = std::fs::write(wgpu_marker(), "wgpu");
-        let _ = std::process::Command::new(crate::self_exe()).arg("show").spawn();
+        let _ = std::process::Command::new(crate::self_exe()).arg(if app { "open" } else { "show" }).spawn();
         return Ok(());
     }
     if relaunch.load(Ordering::SeqCst) {
         // Pin toggled on Wayland: reopen on the other backend.
         if let Ok(exe) = Ok::<_, ()>(crate::self_exe()) {
-            let _ = std::process::Command::new(exe).arg("show").spawn();
+            let _ = std::process::Command::new(exe).arg(if app { "open" } else { "show" }).spawn();
         }
     }
     result.map_err(|e| e.to_string().into())
@@ -214,6 +227,8 @@ struct Picker {
     toast: Option<(String, Instant)>,
     /// Pinned window: stays open & on top, click copies.
     pinned: bool,
+    /// App window: stays open after a pick and copies instead of pasting.
+    stay: bool,
     /// Toggling the pin needs a relaunch (Wayland ↔ XWayland).
     on_wayland: bool,
     relaunch: Arc<AtomicBool>,
@@ -671,6 +686,7 @@ impl Picker {
         ctx: &egui::Context,
         entries: Vec<Entry>,
         pinned: bool,
+        stay: bool,
         on_wayland: bool,
         relaunch: Arc<AtomicBool>,
         incoming: Arc<Mutex<Option<Vec<Entry>>>>,
@@ -690,6 +706,7 @@ impl Picker {
             paste_conn: None,
             toast: std::env::var("CLIPPY_TOAST").ok().filter(|s| !s.is_empty()).map(|m| (m, Instant::now())),
             pinned,
+            stay,
             on_wayland,
             relaunch,
             incoming,
@@ -839,7 +856,7 @@ impl Picker {
     fn choose(&mut self, ctx: &egui::Context, pos: usize, paste: bool) {
         let Some(&idx) = self.filtered.get(pos) else { return };
         let id = self.items[idx].entry.id;
-        if self.pinned {
+        if self.pinned || self.stay {
             match ipc::request(&Request::Copy { id, paste: false }) {
                 Ok(r) if r.ok => {
                     self.sel = pos;
@@ -1578,7 +1595,7 @@ impl Picker {
         let alt = if cfg!(target_os = "macos") { "⌘" } else { "Alt+" };
         let hints: Vec<(String, &str)> = if self.settings.is_some() {
             vec![("Esc".to_string(), "back to clips")]
-        } else if self.pinned {
+        } else if self.pinned || self.stay {
             vec![
                 ("Click".to_string(), "copy"),
                 ("Enter".to_string(), "copy"),

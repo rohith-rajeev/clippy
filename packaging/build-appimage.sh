@@ -15,7 +15,7 @@ install -m 755 "$BIN" "$APPDIR/usr/bin/clippy"
 cp assets/clippy-256.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/clippy.png"
 cp assets/clippy-256.png "$APPDIR/clippy.png"
 # launched without arguments the binary opens the picker
-sed 's/^Exec=clippy show$/Exec=clippy/' packaging/linux/clippy.desktop > "$APPDIR/clippy.desktop"
+sed 's/^Exec=clippy open$/Exec=clippy/' packaging/linux/clippy.desktop > "$APPDIR/clippy.desktop"
 cp "$APPDIR/clippy.desktop" "$APPDIR/usr/share/applications/clippy.desktop"
 ln -s usr/bin/clippy "$APPDIR/AppRun"
 

@@ -29,8 +29,9 @@ const HELP: &str = "\
 Clippy – clipboard history at the speed of thought
 
 USAGE
-  clippy                  open the picker (same as `clippy show`)
-  clippy show             open the picker (bind this to a hotkey)
+  clippy                  open the Clippy app window (stays open; Dock / taskbar icon)
+  clippy open             same as `clippy`
+  clippy show             open the quick picker, closes after a paste (bind this to a hotkey)
   clippy wheel            open the clip wheel at the cursor (default: hold Alt, tap `)
   clippy install          autostart at login, add icon, launcher and hotkey
   clippy uninstall        undo `install` (history is kept)
@@ -56,16 +57,17 @@ pub static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock:
 fn main() {
     START.get_or_init(std::time::Instant::now);
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let cmd = args.first().map(String::as_str).unwrap_or("show");
-    if !matches!(cmd, "show" | "pick" | "wheel" | "daemon") {
+    let cmd = args.first().map(String::as_str).unwrap_or("open");
+    if !matches!(cmd, "show" | "pick" | "open" | "wheel" | "daemon") {
         sys::attach_console();
     }
     // Packaged installs (.deb, AppImage, macOS app) set themselves up on first launch.
-    if matches!(cmd, "show" | "pick") || (cmd == "daemon" && !cfg!(target_os = "macos")) {
+    if matches!(cmd, "show" | "pick" | "open") || (cmd == "daemon" && !cfg!(target_os = "macos")) {
         install::first_run_setup();
     }
     let res: Result<(), Box<dyn std::error::Error>> = match cmd {
-        "show" | "pick" => ui::run(),
+        "show" | "pick" => ui::run(false),
+        "open" => ui::run(true),
         "wheel" => wheel::run(),
         "daemon" => daemon::run(),
         "install" => install::install(),

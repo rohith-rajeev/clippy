@@ -295,6 +295,10 @@ pub fn popup_socket_path() -> PathBuf {
     runtime_dir().join("clippy-popup.sock")
 }
 
+pub fn app_socket_path() -> PathBuf {
+    runtime_dir().join("clippy-app.sock")
+}
+
 pub fn log_path() -> PathBuf {
     data_dir().join("clippy.log")
 }

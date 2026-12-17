@@ -39,7 +39,7 @@ Source: "..\..\target\release\clippy.exe"; DestDir: "{app}"; Flags: ignoreversio
 
 [Run]
 Filename: "{app}\clippy.exe"; Parameters: "install"; Flags: runhidden waituntilterminated; StatusMsg: "Setting up Clippy…"
-Filename: "{app}\clippy.exe"; Parameters: "show"; Description: "Open Clippy now"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\clippy.exe"; Parameters: "open"; Description: "Open Clippy now"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
 Filename: "{app}\clippy.exe"; Parameters: "uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "ClippyUninstall"

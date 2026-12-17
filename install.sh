@@ -36,6 +36,10 @@ finish() { # path to the new binary
         *) say "Note: add $BIN_DIR to your PATH to use the clippy command." ;;
     esac
     "$BIN_DIR/clippy" install
+    # show the app once, so it doesn't look like nothing happened
+    if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+        (nohup "$BIN_DIR/clippy" open >/dev/null 2>&1 &) || true
+    fi
 }
 
 # ---- from a source checkout: build it
@@ -72,6 +76,8 @@ if [ "$ASSET" = Clippy-macos.dmg ]; then
     rm -rf "$APPS/Clippy.app"
     ditto "$TMP/mnt/Clippy.app" "$APPS/Clippy.app"
     hdiutil detach -quiet "$TMP/mnt" || true
+    # no "unidentified developer" prompt: this install was started by you, from Terminal
+    xattr -cr "$APPS/Clippy.app" 2>/dev/null || true
     APP_BIN="$APPS/Clippy.app/Contents/MacOS/clippy"
     mkdir -p "$BIN_DIR"
     rm -f "$BIN_DIR/clippy"
@@ -79,8 +85,9 @@ if [ "$ASSET" = Clippy-macos.dmg ]; then
     say "Installed $("$APP_BIN" version) to $APPS/Clippy.app (command: $BIN_DIR/clippy)"
     "$APP_BIN" install
     say ""
-    say "Find Clippy in Launchpad or Spotlight. To keep it in the Dock: open it, then"
-    say "right-click its Dock icon → Options → Keep in Dock."
+    open "$APPS/Clippy.app" >/dev/null 2>&1 || true
+    say "Clippy is open. To keep it in the Dock: right-click its Dock icon → Options → Keep in Dock."
+    say "Next time: Launchpad or Spotlight → Clippy."
     say "Auto-paste: allow Clippy in System Settings → Privacy & Security → Accessibility."
     exit 0
 fi

@@ -322,7 +322,7 @@ fn platform_install(cfg: &Config) -> Result<(), Box<dyn std::error::Error>> {
     // launcher (opens the picker) + autostart (daemon)
     let apps = data_home().join("applications");
     std::fs::create_dir_all(&apps)?;
-    std::fs::write(apps.join("clippy.desktop"), desktop_entry("show", ""))?;
+    std::fs::write(apps.join("clippy.desktop"), desktop_entry("open", ""))?;
     let autostart = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home().join(".config"))
@@ -491,7 +491,7 @@ fn platform_install(cfg: &Config) -> Result<(), Box<dyn std::error::Error>> {
     // Start menu entry (opens the picker), with the icon built into clippy.exe
     let link = start_menu_link();
     let ps = format!(
-        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.TargetPath='{}'; $s.Arguments='show'; \
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.TargetPath='{}'; $s.Arguments='open'; \
          $s.Description='Clippy – clipboard history'; $s.IconLocation='{},0'; $s.Save()",
         q(&link.display().to_string()),
         q(&exe()),
