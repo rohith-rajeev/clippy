@@ -97,7 +97,7 @@ pub fn run(app: bool) -> Result<(), Box<dyn std::error::Error>> {
         #[cfg(windows)]
         renderer: if wgpu_marker().exists() { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow },
         #[cfg(target_os = "macos")]
-        event_loop_builder: Some(Box::new(|b| {
+        event_loop_builder: Some(Box::new(move |b| {
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
             // the app window is a regular app (Dock icon, can be kept in the
             // Dock); the hotkey popup stays out of the Dock
